@@ -61,7 +61,7 @@
 |---|---|---|
 | PC | QR コードの組の読み取り | `test/unit/pair-codes.test.ts` |
 | OP | 担当の表示の決め方 | `test/unit/owner-panel.test.ts` |
-| RT | 本物の WebRTC の線、予備の線、大きな絵、切断 | `test/browser/webrtc.test.ts` |
+| RT | 本物の WebRTC の線、予備の線への切り替え、大きな絵、切断 | `test/browser/webrtc.test.ts` |
 | JN2 | 途中からの参加 | `test/browser/join.test.ts` |
 | PD | つなぐ画面、つなぎ直し、終える操作 | `test/browser/pairing.test.ts` |
 | OW | 担当の受け渡し | `test/browser/owners.test.ts` |

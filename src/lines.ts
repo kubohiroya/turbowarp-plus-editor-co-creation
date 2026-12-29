@@ -100,6 +100,13 @@ export function createLines(options: LinesOptions): Lines {
     /* --- the line that carries the project --- */
 
     function carry(line: Line): void {
+        // 使い始めた線は、もう予備ではない。相手の知らせで予備を張り直すときに、閉じない
+        if (spare?.line === line.id) {
+            clearTimeout(spare.timer);
+            spare = null;
+        }
+        // 切れたと分かる前の線が残っていれば、先にやめる
+        for (const each of lines.values()) if (each !== line && each.bridge) rest(each);
         line.bridge?.dispose();
         line.bridge = room.bridge({send: text => line.peer.send(`B${text}`),
             onOver() {
@@ -285,8 +292,11 @@ export function createLines(options: LinesOptions): Lines {
                 setTimeout(plan, 1000);
             }
             return;
-        case 'close':
-            lines.get(message.line)?.peer.close();
+        case 'close': {
+            // 頼んだタブが知らないうちに、使い始めていることがある
+            const line = lines.get(message.line);
+            if (!line?.bridge) line?.peer.close();
+        }
         }
     }
     function hearAside(line: Line, message: Aside): void {

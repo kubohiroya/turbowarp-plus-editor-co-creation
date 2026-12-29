@@ -58,6 +58,41 @@ test('RT-02 the tab that carries is closed while the other tab edits: the spare 
     await allSame(pair);
 });
 
+test('RT-06 the closed tab is told of late: the line that took over is not taken for the spare and closed', {timeout: 90_000}, async t => {
+    // 閉じたタブの知らせ（BroadcastChannel）は、線の切り替わりより後に届くことがある
+    const pair = await twoPeople(environment(), t, 'rt06', () => {
+        const {set} = Object.getOwnPropertyDescriptor(BroadcastChannel.prototype, 'onmessage')!;
+        Object.defineProperty(BroadcastChannel.prototype, 'onmessage', {set(listener: (event: MessageEvent) => void) {
+            set!.call(this, (event: MessageEvent) => {
+                if (event.data?.message?.t === 'gone') setTimeout(() => listener(event), 1000);
+                else listener(event);
+            });
+        }});
+    });
+    const {a1, a2, b1, b2} = pair;
+    await own(a1, 'Sprite1');
+    await own(b1, 'Sprite2');
+    await Promise.all([spare(a2), spare(b2)]);
+    await a1.close();
+    await Promise.all([carries(a2), carries(b2)]);
+    await Promise.all([spare(a2), spare(b1)]);
+    const id = (await linesOf(b1))[0].id;
+    await b2.close();
+    await carries(b1);
+    // 遅れた知らせが届いた後も、代わった線のまま
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    for (const page of [a2, b1]) {
+        assert.ok(await linked(page));
+        assert.deepEqual((await linesOf(page)).filter(line => line.carries).map(line => line.id), [id]);
+    }
+    pair.open = [a2, b1];
+    await toFront(a2);
+    await show(a2, 'Sprite1');
+    await show(b1, 'Sprite2');
+    await Promise.all([busy(a2, 'd', 10), busy(b1, 'e', 10)]);
+    await allSame(pair);
+});
+
 test('RT-03 a line that carries nothing: the spare takes over; no line at all: own edits go on, and come together after', {timeout: 90_000}, async t => {
     const pair = await twoPeople(environment(), t, 'rt03');
     const {a1, a2, b1, b2} = pair;
