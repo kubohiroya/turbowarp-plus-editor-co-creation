@@ -1,0 +1,64 @@
+{
+  "name": "@kubohiroya/turbowarp-plus-editor-co-creation",
+  "version": "0.1.0",
+  "description": "Connect two people with QR codes over WebRTC to make one project together in TurboWarp Plus Editor",
+  "type": "module",
+  "license": "MPL-2.0",
+  "author": "Hiroya Kubo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kubohiroya/turbowarp-plus-editor-co-creation.git"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./zxing_reader.wasm": "./dist/zxing_reader.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/test-page",
+    "src",
+    "README.md",
+    "README.ja.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "typecheck": "tsc -p .",
+    "test": "node --test \"test/unit/*.test.ts\"",
+    "test:browser": "node scripts/build.ts --test-page && node --test --test-concurrency=2 --test-timeout=60000 \"test/browser/*.test.ts\"",
+    "prepack": "npm run build"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@kubohiroya/qrcode-structured-append": "^0.3.2",
+    "zxing-wasm": "3.1.9"
+  },
+  "peerDependencies": {
+    "@kubohiroya/turbowarp-plus-editor-windows": ">=0.3.15 <0.4.0",
+    "@kubohiroya/turbowarp-plus-editor-workspace-hub": ">=0.3.0 <0.4.0"
+  },
+  "devDependencies": {
+    "@kubohiroya/turbowarp-plus-editor-windows": "0.3.15",
+    "@kubohiroya/turbowarp-plus-editor-workspace-hub": "0.3.0",
+    "@turbowarp/scratch-storage": "^2.2.0",
+    "@types/node": "24.19.4",
+    "esbuild": "0.25.10",
+    "playwright": "1.63.0",
+    "scratch-blocks": "github:TurboWarp/scratch-blocks#develop-builds",
+    "scratch-vm": "git+https://github.com/kubohiroya/scratch-vm.git#bf7040f667a15bd93b0149085311bd1655a9af1a",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

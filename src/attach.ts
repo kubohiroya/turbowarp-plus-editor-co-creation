@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// 共同編集の入口（docs/design.ja.md）：タブの線（lines.ts）、つなぐ画面、つなぎ直しの案内、担当の表示をまとめる。
+
+import type {CoCreationRoom, RoomSide} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
+import type {DecodeCodes} from './camera.ts';
+import {openEndDialog} from './end-dialog.ts';
+import {createLines, type Lines, type LinesOptions} from './lines.ts';
+import {pairingWords} from './messages-pairing.ts';
+import {createOwnerPanel} from './owner-panel.ts';
+import {openPairingDialog, type PairingDialog, type PairingDialogOptions} from './pairing-dialog.ts';
+import {createReconnectBand} from './reconnect-band.ts';
+
+export interface CoCreationOptions {
+    document: Document;
+    /** The code area. */
+    container: Element;
+    /** The room port of the project shared now (`coCreationRoom` of workspace-hub). */
+    room: CoCreationRoom;
+    locale(): string;
+    /** Reads QR codes: `createDecoder`. */
+    decode: DecodeCodes;
+    notice(text: string): void;
+    peer?: LinesOptions['peer'];
+    windows?: PairingDialogOptions['windows'];
+    bandMs?: number;
+    connectMs?: number;
+    log?(message: string, detail?: unknown): void;
+}
+export interface CoCreation {
+    readonly lines: Lines;
+    /** Opens the dialog. In a room already, the side is the one this person has. */
+    pair(side: RoomSide): Promise<PairingDialog>;
+    /** Asks, then ends the co-creation for both. Resolves to whether this person wanted it. */
+    end(): Promise<boolean>;
+    dispose(): void;
+}
+
+export function attachCoCreation(options: CoCreationOptions): CoCreation {
+    const {document, container, room, locale, notice, windows, log} = options;
+    const lines = createLines({room, window: document.defaultView!, peer: options.peer, log, host: room.host});
+    let open: Promise<PairingDialog> | null = null;
+    const pair = (side: RoomSide) => {
+        open ??= openPairingDialog({
+            document, room, lines, side: room.side() ?? side, locale: locale(), decode: options.decode, notice, windows,
+            connectMs: options.connectMs, log
+        }).then(dialog => {
+            void dialog.closed.then(() => { open = null; });
+            return dialog;
+        }, error => {
+            open = null;
+            throw error;
+        });
+        return open;
+    };
+    let ending: Promise<boolean> | null = null;
+    const end = () => ending ??= (async () => {
+        if (!room.state()) return false;
+        if (!await openEndDialog({document, room, locale: locale(), windows})) return false;
+        if (await room.end()) return true;
+        notice(pairingWords(locale()).end.failed);
+        return false;
+    })().finally(() => { ending = null; });
+    // どのタブで終えても、相手が終えても、同じ所で知らせる
+    let last = room.state();
+    const offEnd = room.onChange(() => {
+        const state = room.state();
+        if (last && !state && (last.id || last.linked || last.side === 'guest')) notice(pairingWords(locale()).end.done[last.ending ?? 'asked']);
+        last = state;
+    });
+    const band = createReconnectBand({
+        document, container, room, lines, locale, waitMs: options.bandMs,
+        alone() { void end().catch(error => log?.('co-creation: it was not ended', error)); },
+        reconnect() { void pair(room.side()!).catch(error => log?.('pairing: the dialog did not open', error)); }
+    });
+    const panel = createOwnerPanel({document, container, room, locale, notice});
+    return {
+        lines, pair, end,
+        dispose() {
+            offEnd();
+            panel.dispose();
+            band.dispose();
+            void open?.then(dialog => dialog.close());
+            lines.dispose();
+        }
+    };
+}
