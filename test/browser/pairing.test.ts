@@ -149,14 +149,16 @@ test('PD-04 the line is lost while the project comes in: both show it, and go on
 
 test('PD-05 the host gives up while the codes are exchanged, and invites anew: the guest answers the new invitation', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd5'), person(t, 'pd5b')]);
-    facing(t, a, b);
+    const cover = facing(t, a, b);
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
-    // 両方が始まってからやめる。友だちが読み取る前にやめると、友だちは始まらない
+    // 2台とも始めたところで目隠しし、終わりまで進む前にやめる
     await Promise.all([a, b].map(page => poll(() => dialogOf(page), dialog => dialog?.title === '自動でつないでいます', EXCHANGE_MS, 'they started')));
-    await a.evaluate(() => document.querySelector<HTMLElement>('.tw-plus-pairing .tw-plus-dialog__close')!.click());
+    cover(true);
+    await a.click('.tw-plus-pairing .tw-plus-dialog__close');
     await gone(a);
     assert.equal(await inPage(a, api => api.state(), null), null, 'an invitation given up leaves nothing');
     await busy(a, 'alone', 2);
+    cover(false);
     await pair(a, 'host');
     await Promise.all([gone(a), gone(b)]);
     assert.ok(await linked(a) && await linked(b));

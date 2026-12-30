@@ -6,7 +6,7 @@ import {describe, test, type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {facing, personOf} from './camera-harness.ts';
-import {allSame, busy, ownerRows, show, type Pair} from './co-harness.ts';
+import {allSame, busy, own, ownerRows, show, toFront, twoPeople, type Pair} from './co-harness.ts';
 import {EXCHANGE_MS, inPage, poll, useBrowser} from './harness.ts';
 
 const environment = useBrowser();
@@ -93,6 +93,27 @@ test('HM-03 the first save to a file: they stay together', {timeout: 90_000}, as
     await show(a, 'Sprite1');
     await busy(a, 'saved', 3);
     assert.ok('saved0' in (await allSame({open: [a, b]} as Pair)).summary.targets[1].blocks);
+});
+
+test('HM-05 the first save to a file with two tabs each: every tab of both people goes on together', {timeout: 90_000}, async t => {
+    const pair = await twoPeople(environment(), t, 'hm5');
+    const {a1, a2, b1, b2} = pair;
+    await own(a1, 'Sprite1');
+    await own(b1, 'Sprite2');
+    const key = await inPage(a1, api => api.key(), null);
+    await inPage(a1, api => api.saveFile('two-tabs.sb3'), null);
+    await show(a1, 'Sprite1');
+    await busy(a1, 'saver', 3);
+    await show(b1, 'Sprite2');
+    await busy(b1, 'friend', 3);
+    await toFront(a2, a1);
+    await show(a2, 'Sprite1');
+    await busy(a2, 'other', 3);
+    const {summary} = await allSame(pair);
+    for (const id of ['saver0', 'other0']) assert.ok(id in summary.targets[1].blocks, id);
+    assert.ok('friend0' in summary.targets[2].blocks);
+    for (const page of [a1, a2]) assert.equal(await inPage(page, api => api.key(), null), key);
+    for (const page of [a1, a2, b1, b2]) assert.equal(await inPage(page, api => api.state()?.linked, null), true);
 });
 
 test('HM-04 the page was opened from a friend\'s code: the screen that reads is there at once, and only once', {timeout: 90_000}, async t => {

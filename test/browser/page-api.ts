@@ -93,7 +93,7 @@ export interface CoPage {
     renewCodeArea(): void;
     /** Another project takes the place of this one. */
     openOther(): Promise<void>;
-    /** The project gets a file, as after its first save. */
+    /** The first save to a file, the way the GUI does it: through the arbitration, then the tab has the handle. */
     saveFile(name: string): Promise<void>;
     key(): string | undefined;
     /** `way`: `null` opens the choice. */

@@ -65,12 +65,16 @@ export async function personOf(environment: TestEnvironment, t: TestContext, id:
     await inPage(page, (api, arg) => { if (arg.home) api.home(arg.address || undefined); else api.attach(arg.address || undefined); }, {home, address});
     return page;
 }
-/** Each camera sees the other's screen, until the test ends. The result covers and uncovers both. */
+/** What each camera is turned to. */
+const views = new WeakMap<Page, object>();
+/** Each camera sees the other's screen, until the test ends or it faces another person. The result covers and uncovers both. */
 export function facing(t: TestContext, a: Page, b: Page): (covered: boolean) => void {
     let on = true, dark = false;
     t.after(() => { on = false; });
     const watch = async (from: Page, to: Page) => {
-        while (on) {
+        const view = {};
+        views.set(to, view);
+        while (on && views.get(to) === view) {
             const url = dark ? null : await from.evaluate(() => {
                 const canvas = document.querySelector<HTMLCanvasElement>('.tw-plus-pairing__code');
                 return canvas?.offsetParent ? canvas.toDataURL() : null;
