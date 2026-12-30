@@ -87,6 +87,15 @@ export interface CoPage {
     tiles(): void;
     /** The whole of the package: lines, dialogs, the band and the owner panel. */
     attach(): void;
+    /** The same with the panel, following the project of the VM. Its elements: `#code-area` and `#panel`. */
+    home(): void;
+    /** The code area is made anew, as when the GUI changes its layout. */
+    renewCodeArea(): void;
+    /** Another project takes the place of this one. */
+    openOther(): Promise<void>;
+    /** The project gets a file, as after its first save. */
+    saveFile(name: string): Promise<void>;
+    key(): string | undefined;
     pair(side: RoomSide): Promise<void>;
     /** Opens the question whether to end the co-creation. */
     end(): void;

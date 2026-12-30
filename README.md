@@ -13,26 +13,24 @@ Two people in the same room show each other QR codes, and make one project toget
 | This package | The WebRTC lines and the spare line, QR codes and the camera, and the screens and texts to invite, join, hand over, reconnect and end |
 | `turbowarp-plus-editor-workspace-hub` | The room and its owners, commands to the host, syncing the edits, handing the project to a guest |
 
-The two meet only at the port `coCreationRoom(vm)` of workspace-hub returns. This package reads nothing but types from workspace-hub, and does not know what the texts it carries say.
+The two meet only at the port that `coCreationRoom(vm)` of workspace-hub returns. This package reads nothing but types from workspace-hub, and does not know what the texts it carries say.
 
 ## Use
 
 ```js
-import {attachCoCreation, createDecoder} from '@kubohiroya/turbowarp-plus-editor-co-creation';
-import {coCreationRoom} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
+import {createCoCreationHome, createDecoder} from '@kubohiroya/turbowarp-plus-editor-co-creation';
+import * as hub from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 
-const room = coCreationRoom(vm); // undefined while the project is not shared
-const coCreation = attachCoCreation({
-    document, room, container: codeArea, locale: () => 'en', notice: showNotice,
+const home = createCoCreationHome({ // after installWorkspaceHub(vm, …)
+    vm, hub, document, container: () => codeArea, locale: () => 'en', notice: showNotice,
     decode: createDecoder(new URL('static/co-creation/zxing_reader.wasm', document.baseURI))
 });
-await coCreation.pair('host'); // invites a friend; 'guest' joins one
-await coCreation.end();        // asks, then both go on alone
+const panel = home.mount(element); // the panel: invite, join, hand over, end
 ```
 
 `zxing_reader.wasm` comes with this package: serve it where the page can read it. The reader is loaded when the camera is first used.
 
-There is one port per project. When another project is opened, call `dispose()` and attach to the new port.
+`home` follows the project of the VM: when another one is opened, it leaves the session and connects to the new project. The connection goes on while no panel is mounted. `attachCoCreation` is the same for one project (one port of workspace-hub), without the panel.
 
 ## Limits
 
@@ -46,4 +44,4 @@ There is one port per project. When another project is opened, call `dispose()` 
 
 ## Rollback
 
-Without a call of `attachCoCreation`, editing alone is as before.
+Without a call of `createCoCreationHome` or `attachCoCreation`, editing alone is as before.

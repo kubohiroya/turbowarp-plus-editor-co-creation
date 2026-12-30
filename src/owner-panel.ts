@@ -26,7 +26,7 @@ export const OWNER_PANEL_CLASS = 'tw-plus-co-creation-owner';
 const MARK = 'data-tw-plus-owner';
 const LABEL = 'data-tw-plus-owner-label';
 
-const ACTIONS: Record<OwnerCase, OwnerAction | null> = {mine: 'give', giving: null, other: 'ask', asking: 'withdraw', free: 'take'};
+export const ACTIONS: Record<OwnerCase, OwnerAction | null> = {mine: 'give', giving: null, other: 'ask', asking: 'withdraw', free: 'take'};
 
 /** Who has `key`, as this person sees it. Null: a target the room does not know (yet). */
 export function ownerCase(state: RoomState, key: TargetKey, letting: boolean): OwnerCase | null {
@@ -55,8 +55,73 @@ export function ownerNews(before: RoomState | null, now: RoomState, dropped: Rea
     return news;
 }
 
-export function createOwnerPanel(options: OwnerPanelOptions): {dispose(): void} {
-    const {document, room} = options;
+/** Who has what, and changing it: shared by the code area's rows and the panel, so that both know what was pressed in the other. */
+export interface Owners {
+    readonly busy: ReadonlySet<TargetKey>;
+    /** The askings this person ended. */
+    readonly dropped: Set<TargetKey>;
+    act(action: OwnerAction, key: TargetKey): void;
+    /** Turns the friend's asking down. */
+    later(key: TargetKey): void;
+    onBusy(listener: () => void): () => void;
+    dispose(): void;
+}
+export const nameIn = (list: RoomTarget[], key: TargetKey, words: OwnerWords): string | undefined => {
+    const target = list.find(each => each.key === key);
+    return target?.stage ? words.stage : target?.name;
+};
+/** Somebody has come: before that there is nobody to give anything to. */
+export const met = (state: RoomState | null): state is RoomState =>
+    !!state && (state.linked || !!state.id || state.side === 'guest' || Object.values(state.owners).includes('guest'));
+
+export function createOwners({room, locale, notice}: Pick<OwnerPanelOptions, 'room' | 'locale' | 'notice'>): Owners {
+    /** Asked for, and not answered by the hub: a second press does nothing. */
+    const busy = new Set<TargetKey>();
+    const dropped = new Set<TargetKey>();
+    const listeners = new Set<() => void>();
+    let disposed = false;
+    const tell = () => { for (const listener of [...listeners]) listener(); };
+    async function press(key: TargetKey, run: () => Promise<boolean>): Promise<void> {
+        if (busy.has(key)) return;
+        const words = ownerWords(locale());
+        const name = nameIn(room.targets(), key, words) ?? '';
+        busy.add(key);
+        tell();
+        const done = await run().catch(() => false);
+        busy.delete(key);
+        if (disposed) return;
+        if (!done) notice(words.failed(name));
+        tell();
+    }
+    const run: Record<OwnerAction, (key: TargetKey) => Promise<boolean>> = {
+        give: room.give,
+        take: async key => (await room.take(key)).ok,
+        ask: async key => (await room.take(key)).ok,
+        withdraw: async key => {
+            dropped.add(key);
+            const {ok} = await room.drop(key);
+            if (!ok) dropped.delete(key);
+            return ok;
+        }
+    };
+    return {
+        busy, dropped,
+        act(action, key) { void press(key, () => run[action](key)); },
+        later(key) { void press(key, async () => (await room.drop(key)).ok); },
+        onBusy(listener) {
+            listeners.add(listener);
+            return () => { listeners.delete(listener); };
+        },
+        dispose() {
+            disposed = true;
+            listeners.clear();
+        }
+    };
+}
+
+export function createOwnerPanel(options: OwnerPanelOptions & {owners: Owners}): {dispose(): void} {
+    const {document, room, owners} = options;
+    const {busy, dropped} = owners;
     const window = document.defaultView!;
     const style = document.createElement('style');
     style.textContent = `
@@ -83,40 +148,9 @@ export function createOwnerPanel(options: OwnerPanelOptions): {dispose(): void} 
 
     const rows = new Map<string, {row: HTMLElement; text: HTMLElement; buttons: HTMLButtonElement[]}>();
     const marked = new Set<HTMLElement>();
-    /** Asked for, and not answered by the hub: a second press does nothing. */
-    const busy = new Set<TargetKey>();
-    const dropped = new Set<TargetKey>();
-    const nameIn = (list: RoomTarget[], key: TargetKey, words: OwnerWords) => {
-        const target = list.find(each => each.key === key);
-        return target?.stage ? words.stage : target?.name;
-    };
     let before: RoomState | null = room.state();
     let frame = 0;
     let disposed = false;
-
-    async function press(key: TargetKey, run: () => Promise<boolean>): Promise<void> {
-        if (busy.has(key)) return;
-        const words = ownerWords(options.locale());
-        const name = nameIn(room.targets(), key, words) ?? '';
-        busy.add(key);
-        render();
-        const done = await run().catch(() => false);
-        busy.delete(key);
-        if (disposed) return;
-        if (!done) options.notice(words.failed(name));
-        render();
-    }
-    const act: Record<OwnerAction, (key: TargetKey) => Promise<boolean>> = {
-        give: room.give,
-        take: async key => (await room.take(key)).ok,
-        ask: async key => (await room.take(key)).ok,
-        withdraw: async key => {
-            dropped.add(key);
-            const {ok} = await room.drop(key);
-            if (!ok) dropped.delete(key);
-            return ok;
-        }
-    };
 
     /** Keeps the elements, so that a button does not change under a press and keeps the focus. */
     function row(id: string, kind: string, text: string, buttons: {label: string; run(): void; off?: string | false}[]): string {
@@ -175,9 +209,7 @@ export function createOwnerPanel(options: OwnerPanelOptions): {dispose(): void} 
         if (disposed) return;
         const words = ownerWords(options.locale());
         const all = room.state();
-        // まだだれも来ていない部屋では、渡す相手がいない
-        const met = !!all && (all.linked || !!all.id || all.side === 'guest' || Object.values(all.owners).includes('guest'));
-        const state = met && !all!.ending ? all : null;
+        const state = met(all) && !all.ending ? all : null;
         const list = room.targets();
         const used = new Set<string>();
         const key = room.shown();
@@ -185,7 +217,7 @@ export function createOwnerPanel(options: OwnerPanelOptions): {dispose(): void} 
             const which = ownerCase(state, key, busy.has(key) || !room.mayEdit(key));
             const action = which && ACTIONS[which];
             if (which) used.add(row('shown', which, words.says[which], action ? [{
-                label: words[action], run: () => void press(key, () => act[action](key)), off: busy.has(key) ? '' : !canPress(state, action) && words.offline
+                label: words[action], run: () => owners.act(action, key), off: busy.has(key) ? '' : !canPress(state, action) && words.offline
             }] : []));
         }
         for (const asked of state ? askedOf(state) : []) {
@@ -193,8 +225,8 @@ export function createOwnerPanel(options: OwnerPanelOptions): {dispose(): void} 
             if (name === undefined) continue;
             const off = busy.has(asked) || !room.mayEdit(asked) ? '' : !state!.linked && words.offline;
             used.add(row(`asked:${asked}`, 'asked', words.asked(name), [
-                {label: words.handOver, run: () => void press(asked, () => act.give(asked)), off},
-                {label: words.later, run: () => void press(asked, async () => (await room.drop(asked)).ok), off}
+                {label: words.handOver, run: () => owners.act('give', asked), off},
+                {label: words.later, run: () => owners.later(asked), off}
             ]));
         }
         for (const [id, entry] of rows) {
@@ -230,7 +262,7 @@ export function createOwnerPanel(options: OwnerPanelOptions): {dispose(): void} 
             render();
         });
     };
-    const offs = [room.onChange(changed), room.onTargets(retarget)];
+    const offs = [room.onChange(changed), room.onTargets(retarget), owners.onBusy(render)];
     render();
     return {
         dispose() {

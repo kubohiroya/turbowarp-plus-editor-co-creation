@@ -18,21 +18,19 @@
 ## 組み込み
 
 ```js
-import {attachCoCreation, createDecoder} from '@kubohiroya/turbowarp-plus-editor-co-creation';
-import {coCreationRoom} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
+import {createCoCreationHome, createDecoder} from '@kubohiroya/turbowarp-plus-editor-co-creation';
+import * as hub from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 
-const room = coCreationRoom(vm); // 作品をまだ共有していなければ undefined
-const coCreation = attachCoCreation({
-    document, room, container: codeArea, locale: () => 'ja', notice: showNotice,
+const home = createCoCreationHome({ // installWorkspaceHub(vm, …) の後で
+    vm, hub, document, container: () => codeArea, locale: () => 'ja', notice: showNotice,
     decode: createDecoder(new URL('static/co-creation/zxing_reader.wasm', document.baseURI))
 });
-await coCreation.pair('host'); // 友だちを招待。参加する側は 'guest'
-await coCreation.end();        // 確かめてから、2人とも1人の編集に戻る
+const panel = home.mount(element); // パネル：招待・参加・担当の受け渡し・終える
 ```
 
 `zxing_reader.wasm` はこのパッケージに入っています。ページから読める場所に置いてください。読み取り器は、カメラを使うときに初めて読み込みます。
 
-口は作品ごとに1つです。別の作品を開いたら `dispose()` し、新しい口でつなぎ直してください。
+`home` は、VM が開いている作品に付いていきます。別の作品を開くと、共同編集から離れて新しい作品につなぎ直します。パネルを表示していない間も、つながりは続きます。`attachCoCreation` は、作品1つ（workspace-hub の口1つ）だけを扱う、パネルのない形です。
 
 ## 制限
 
@@ -46,4 +44,4 @@ await coCreation.end();        // 確かめてから、2人とも1人の編集�
 
 ## 切り戻し
 
-`attachCoCreation` を呼ばなければ、1人の編集は今までと変わりません。
+`createCoCreationHome` も `attachCoCreation` も呼ばなければ、1人の編集は今までと変わりません。
