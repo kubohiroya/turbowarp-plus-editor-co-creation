@@ -117,8 +117,10 @@ export function createFaceView(document: Document, words: FaceWords, parts: {cod
         return {least: most * SIZE.least / 100, most};
     };
     const pointIn = ({clientX, clientY}: MouseEvent): Point => {
-        const {left, top} = panel.getBoundingClientRect();
-        return {x: clientX - left, y: clientY - top};
+        const {left, top, width} = panel.getBoundingClientRect();
+        // 画面ごと拡大して置くことがある（keep-in-view.ts）
+        const by = panel.clientWidth / width || 1;
+        return {x: (clientX - left) * by, y: (clientY - top) * by};
     };
     /** From here on, moves count from the present state. */
     function hold(): void {

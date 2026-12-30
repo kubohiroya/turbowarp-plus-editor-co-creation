@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-co-creation",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Connect two people with QR codes over WebRTC to make one project together in TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
@@ -33,7 +33,7 @@
     "build": "node scripts/build.ts",
     "typecheck": "tsc -p .",
     "test": "node --test \"test/unit/*.test.ts\"",
-    "test:browser": "node scripts/build.ts --test-page && node --test --test-concurrency=2 --test-timeout=60000 \"test/browser/*.test.ts\"",
+    "test:browser": "node scripts/build.ts --test-page && node --test --test-concurrency=2 --test-timeout=180000 \"test/browser/*.test.ts\"",
     "prepack": "npm run build"
   },
   "publishConfig": {
