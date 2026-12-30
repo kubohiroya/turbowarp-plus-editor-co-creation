@@ -8,7 +8,7 @@ import {CodeCollector, makeCodes, type CodeRead, type PairMessage} from '../../s
 
 const reads = (message: PairMessage): CodeRead[] => makeCodes(message).map(({bytes, index, count, parity}) =>
     ({bytes, sequenceIndex: index, sequenceSize: count, sequenceId: String(parity)}));
-const offer = (id: string, data = `{"type":"offer","sdp":"v=0\\r\\n${id.repeat(500)}"}`): PairMessage => ({kind: 'offer', id, to: '', data});
+const offer = (id: string, data = `{"type":"offer","sdp":"v=0\\r\\n${id.repeat(500)}"}`): PairMessage => ({kind: 'offer', side: 'host', id, to: '', data});
 
 test('PC-01 the codes are read in any order and more than once; the text comes back as it was', () => {
     const codes = reads(offer('ab'));
@@ -32,12 +32,23 @@ test('PC-03 a message of the other kind, an answer to an older offer, a damaged 
     const collector = new CodeCollector(message => message.kind === 'answer' && message.to === 'now');
     const all = (message: PairMessage) => reads(message).map(code => collector.add(code)).find(Boolean) ?? null;
     assert.equal(all(offer('now')), null);
-    assert.equal(all({kind: 'answer', id: 'x', to: 'before', data: 'sdp'}), null);
+    assert.equal(all({kind: 'answer', side: 'guest', id: 'x', to: 'before', data: 'sdp'}), null);
     const bytes = new TextEncoder().encode('https://example.com/');
     assert.equal(collector.add({bytes, sequenceIndex: -1, sequenceSize: -1, sequenceId: ''}), null);
-    const [code] = reads({kind: 'answer', id: 'y', to: 'now', data: 'sdp'});
+    const [code] = reads({kind: 'answer', side: 'guest', id: 'y', to: 'now', data: 'sdp'});
     const damaged = code.bytes.slice();
     damaged[damaged.length - 1] ^= 1;
     assert.equal(collector.add({...code, bytes: damaged}), null);
-    assert.equal(all({kind: 'answer', id: 'z', to: 'now', data: 'sdp'})?.id, 'z');
+    assert.equal(all({kind: 'answer', side: 'guest', id: 'z', to: 'now', data: 'sdp'})?.id, 'z');
+});
+
+test('PC-04 codes of another version of this package are told apart from any other code', () => {
+    let others = 0;
+    const collector = new CodeCollector(() => true, () => { others++; });
+    const read = (text: string) => collector.add({bytes: new TextEncoder().encode(text), sequenceIndex: -1, sequenceSize: -1, sequenceId: ''});
+    read('https://example.com/');
+    read('twco2 broken');
+    assert.equal(others, 0);
+    read('twco1 offer id - 0 data');
+    assert.equal(others, 1);
 });

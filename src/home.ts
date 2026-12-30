@@ -9,6 +9,7 @@ import {attachCoCreation, type CoCreation, type CoCreationOptions} from './attac
 import {mountHome} from './home-view.ts';
 import {homeWords} from './messages-home.ts';
 import {met} from './owner-panel.ts';
+import {readAddress} from './settings.ts';
 
 /** What the package takes from workspace-hub: hand in the module, or these two of it. */
 export type HubPorts = Pick<typeof Hub, 'coCreationRoom' | 'shareSessionOf'>;
@@ -49,6 +50,8 @@ export function createCoCreationHome(options: CoCreationHomeOptions): CoCreation
         if (parent && layer.parentElement !== parent) parent.append(layer);
     };
     let joined: (Joined & {off(): void; together: boolean}) | null = null;
+    /** The page was opened from a friend's code: once, for the first project here. */
+    let asked = options.address ? readAddress(options.address).join : undefined;
     let disposed = false;
 
     function leave(): void {
@@ -72,6 +75,10 @@ export function createCoCreationHome(options: CoCreationHomeOptions): CoCreation
             const coCreation = attachCoCreation({...options, room, container: layer, current: () => hub.coCreationRoom(vm) === room});
             const offs = [room.onChange(follow), room.onTargets(follow), coCreation.lines.onChange(tell), coCreation.owners.onBusy(tell)];
             joined = {room, coCreation, together: met(room.state()), off() { for (const off of offs) off(); }};
+            if (asked && !room.state()) {
+                void coCreation.pair('guest', asked).catch(error => options.log?.('pairing: the dialog did not open', error));
+            }
+            asked = undefined;
         }
         tell();
     }

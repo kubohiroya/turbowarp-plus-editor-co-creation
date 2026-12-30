@@ -10,6 +10,7 @@ import {pairingWords} from './messages-pairing.ts';
 import {createOwnerPanel, createOwners, type Owners} from './owner-panel.ts';
 import {openPairingDialog, type PairingDialog, type PairingDialogOptions} from './pairing-dialog.ts';
 import {createReconnectBand} from './reconnect-band.ts';
+import {createSettings, joinAddress, readAddress, type PairingWay} from './settings.ts';
 
 export interface CoCreationOptions {
     document: Document;
@@ -23,17 +24,26 @@ export interface CoCreationOptions {
     notice(text: string): void;
     /** Whether `room` is still that of the project on the page. False: the room is gone here because another project was opened. */
     current?(): boolean;
+    /** The address the page was opened with: its arguments come before the settings (`ARGUMENTS`). */
+    address?: string;
+    /**
+     * The address a friend can open the editor with, with what turns the co-creation on. The first screen shows it
+     * as a QR code. Without it, the friend opens the editor by hand.
+     */
+    editorAddress?: string;
     peer?: LinesOptions['peer'];
     windows?: PairingDialogOptions['windows'];
     bandMs?: number;
     connectMs?: number;
+    /** How long the word that all codes are read stays. */
+    readMs?: number;
     log?(message: string, detail?: unknown): void;
 }
 export interface CoCreation {
     readonly lines: Lines;
     readonly owners: Owners;
-    /** Opens the dialog. In a room already, the side is the one this person has. */
-    pair(side: RoomSide): Promise<PairingDialog>;
+    /** Opens the dialog. In a room already, the side is the one this person has. `way`: without asking which. */
+    pair(side: RoomSide, way?: PairingWay): Promise<PairingDialog>;
     /** Asks, then ends the co-creation for both. Resolves to whether this person wanted it. */
     end(): Promise<boolean>;
     dispose(): void;
@@ -41,12 +51,15 @@ export interface CoCreation {
 
 export function attachCoCreation(options: CoCreationOptions): CoCreation {
     const {document, container, room, locale, notice, windows, log} = options;
+    const {editorAddress} = options;
+    const settings = createSettings(() => document.defaultView!.localStorage, options.address ? readAddress(options.address) : {});
     const lines = createLines({room, window: document.defaultView!, peer: options.peer, log, host: room.host});
     let open: Promise<PairingDialog> | null = null;
-    const pair = (side: RoomSide) => {
+    const pair = (side: RoomSide, way?: PairingWay) => {
         open ??= openPairingDialog({
             document, room, lines, side: room.side() ?? side, locale: locale(), decode: options.decode, notice, windows,
-            connectMs: options.connectMs, log
+            connectMs: options.connectMs, readMs: options.readMs, log, settings, way,
+            friendAddress: editorAddress ? swap => joinAddress(editorAddress, {swap}) : undefined
         }).then(dialog => {
             void dialog.closed.then(() => { open = null; });
             return dialog;

@@ -22,7 +22,7 @@ const WORDS: Record<'ja' | 'en', HomeWords> = {
         before: [
             '2台とも、同じ Wi-Fi につなぎます。',
             '1人が「友だちを招待」、もう1人が「友だちの作品に参加」を押します。',
-            '2台の画面を向かい合わせると、カメラがコードを読み取ってつながります。カメラの映像は、保存も送信もしません。'
+            '画面の案内に沿って、カメラで相手のQRコードを読み取ります。カメラの映像は、保存も送信もしません。'
         ],
         join: '参加する人は、新しい作品を開いておきます。',
         preparing: '準備しています…',
@@ -39,7 +39,7 @@ const WORDS: Record<'ja' | 'en', HomeWords> = {
         before: [
             'Connect both devices to the same Wi-Fi.',
             "One of you presses “Invite a friend”, the other “Join a friend's project”.",
-            'Turn the two screens to face each other. The cameras read the codes and connect you. What the camera sees is neither saved nor sent.'
+            "Follow the screens to read each other's QR codes with the camera. What the camera sees is neither saved nor sent."
         ],
         join: 'Whoever joins opens a new project first.',
         preparing: 'Getting ready…',

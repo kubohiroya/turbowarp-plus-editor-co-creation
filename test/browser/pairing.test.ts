@@ -18,7 +18,7 @@ const dialogOf = (page: Page) => page.evaluate(() => {
     const dialog = document.querySelector<HTMLDialogElement>('.tw-plus-pairing');
     return dialog && {
         title: dialog.querySelector('h2')!.textContent, status: dialog.querySelector('.tw-plus-pairing__status')!.textContent!,
-        buttons: [...dialog.querySelectorAll('button')].filter(each => !each.hidden && each.textContent).map(each => each.textContent!)
+        buttons: [...dialog.querySelectorAll('button')].filter(each => each.checkVisibility() && each.textContent).map(each => each.textContent!)
     };
 });
 const press = (page: Page, name: string) => page.evaluate(what => document.querySelector<HTMLElement>(what)!.click(), `.tw-plus-pairing__${name}`);
@@ -45,10 +45,10 @@ test('PD-01 the two open the dialogs and turn the screens to each other: the gue
     await b.setViewportSize({width: 390, height: 780});
     facing(t, a, b);
     await pair(a, 'host');
-    await says(a, /友だちの作品に参加/);
+    await says(a, /2台を向かい合わせ/);
     // 招待しただけでは、部屋はない
     assert.equal(await inPage(a, api => api.state(), null), null);
-    assert.deepEqual(await dialogOf(a).then(dialog => [dialog!.title, dialog!.buttons]), ['友だちを招待', ['やめる']]);
+    assert.deepEqual(await dialogOf(a).then(dialog => [dialog!.title, dialog!.buttons]), ['位置を合わせる', ['←', '−', '＋', '接続を開始（スペースを押す）']]);
     const from = Date.now();
     await pair(b, 'guest');
     const fits = await b.evaluate(() => {
@@ -85,8 +85,8 @@ test('PD-02 every line is lost: a band offers to connect again, and what was don
     await Promise.all([a, b].map(page => poll(() => band(page), text => !!text && text.includes('接続が切れました'), 5000, 'the band')));
     await busy(a, 'q', 4);
     for (const page of [a, b]) await page.evaluate(() => document.querySelector<HTMLElement>('.tw-plus-co-creation-reconnect button')!.click());
-    await says(a, /./);
-    assert.equal((await dialogOf(a))?.title, 'つなぎ直す');
+    await says(a, /2台を向かい合わせ|互いに読めています|相手/);
+    assert.equal((await dialogOf(a))?.title, '位置を合わせる');
     await Promise.all([gone(a), gone(b)]);
     assert.deepEqual([await band(a), await band(b)], [null, null]);
     assert.ok('q0' in (await allSame(pairOf(a, b))).summary.targets[1].blocks);
@@ -116,8 +116,8 @@ test('PD-03 the guest stops receiving: their own project is as before and can be
 
     const c = await person(t, 'pd3c');
     await pair(c, 'guest');
-    await says(c, /読み取っています/);
-    await press(c, 'cancel');
+    await says(c, /2台を向かい合わせ/);
+    await c.keyboard.press('Escape');
     await gone(c);
     await busy(c, 'mine', 3);
     await inPage(c, api => api.idle(), null);
@@ -147,21 +147,24 @@ test('PD-04 the line is lost while the project comes in: both show it, and go on
     await allSame(pairOf(a, b), 20_000);
 });
 
-test('PD-05 the host starts anew while the guest shows the answer: the guest answers the new invitation', {timeout: 60_000}, async t => {
+test('PD-05 the host gives up while the codes are exchanged, and invites anew: the guest answers the new invitation', {timeout: 60_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd5'), person(t, 'pd5b')]);
+    facing(t, a, b);
+    await a.evaluate(() => {
+        const watch = new MutationObserver(() => {
+            if (document.querySelector('.tw-plus-pairing h2')?.textContent !== '自動でつないでいます') return;
+            watch.disconnect();
+            document.querySelector<HTMLElement>('.tw-plus-pairing .tw-plus-dialog__close')!.click();
+        });
+        watch.observe(document.body, {subtree: true, childList: true, characterData: true});
+    });
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
-    // 参加者だけが相手の画面を見ている
-    const relay = async () => b.evaluate(url => (globalThis as any).camera.see(url), await a.evaluate(() => document.querySelector<HTMLCanvasElement>('.tw-plus-pairing__code')?.toDataURL() ?? null));
-    const until = async (done: () => Promise<boolean>) => { for (let i = 0; i < 150 && !await done(); i++) { await relay(); await new Promise(resolve => setTimeout(resolve, 60)); } };
-    await until(async () => /読み取りました/.test((await dialogOf(b))!.status));
-    await says(b, /読み取りました/);
-    await press(a, 'cancel');
+    await poll(() => dialogOf(b), dialog => dialog?.title === '自動でつないでいます', 8000, 'they started');
     await gone(a);
     assert.equal(await inPage(a, api => api.state(), null), null, 'an invitation given up leaves nothing');
     await busy(a, 'alone', 2);
     await pair(a, 'host');
-    facing(t, a, b);
-    await Promise.all([gone(a), gone(b)]);
+    await Promise.all([gone(a, 20_000), gone(b, 20_000)]);
     assert.ok(await linked(a) && await linked(b));
     assert.ok('alone0' in (await allSame(pairOf(a, b))).summary.targets[1].blocks);
 });

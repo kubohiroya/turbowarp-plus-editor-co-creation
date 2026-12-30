@@ -296,10 +296,10 @@ const api: CoPage = {
             document.body.append(tile);
         }
     },
-    attach() {
+    attach(address) {
         coCreation = attachCoCreation({
-            document, container: document.body, room: room(), locale: () => 'ja', decode: createDecoder('/zxing_reader.wasm'),
-            notice: text => { notices.push(text); }, peer, bandMs: 800, connectMs: 6000, log
+            document, container: document.body, room: room(), locale: () => (globalThis as any).testLocale ?? 'ja', decode: createDecoder('/zxing_reader.wasm'),
+            notice: text => { notices.push(text); }, peer, bandMs: 800, connectMs: 6000, readMs: 300, log, address, editorAddress: 'https://editor.example/editor.html?twPlusCoCreation=1'
         });
         lines = coCreation.lines;
     },
@@ -310,14 +310,14 @@ const api: CoPage = {
         area.style.cssText = 'position:relative;height:200px';
         document.body.append(area);
     },
-    home() {
+    home(address) {
         api.renewCodeArea();
         const panel = document.createElement('div');
         panel.id = 'panel';
         document.body.append(panel);
         const home = createCoCreationHome({
             vm: instance().vm, hub: {coCreationRoom, shareSessionOf}, document, container: () => document.querySelector('#code-area'),
-            locale: () => 'ja', decode: createDecoder('/zxing_reader.wasm'), notice: text => { notices.push(text); }, peer, bandMs: 800, connectMs: 6000, log
+            locale: () => (globalThis as any).testLocale ?? 'ja', decode: createDecoder('/zxing_reader.wasm'), notice: text => { notices.push(text); }, peer, bandMs: 800, connectMs: 6000, readMs: 300, log, address, editorAddress: 'https://editor.example/editor.html?twPlusCoCreation=1'
         });
         home.mount(panel);
     },
@@ -332,7 +332,7 @@ const api: CoPage = {
     },
     key: () => coCreationRoom(instance().vm)?.key,
     end() { void coCreation!.end(); },
-    async pair(side) { await coCreation!.pair(side); },
+    async pair(side, way = 'face') { await coCreation!.pair(side, way ?? undefined); },
     lines(guest) {
         if (!lines) lines = createLines({room: room(), window, guest, peer, log});
         else if (guest) lines.receive();

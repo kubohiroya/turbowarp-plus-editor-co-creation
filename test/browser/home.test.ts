@@ -25,6 +25,7 @@ async function together(t: TestContext, id: string): Promise<[Page, Page]> {
     facing(t, a, b);
     await press(a, '友だちを招待');
     await press(b, '友だちの作品に参加');
+    for (const page of [a, b]) await page.click('.tw-plus-pairing [data-way="face"]');
     for (const page of [a, b]) await poll(() => text(page), now => now.includes('友だちとつながっています'), 20_000, 'together');
     return [a, b];
 }
@@ -92,5 +93,16 @@ test('HM-03 the first save to a file: they stay together', {timeout: 60_000}, as
     await show(a, 'Sprite1');
     await busy(a, 'saved', 3);
     assert.ok('saved0' in (await allSame({open: [a, b]} as Pair)).summary.targets[1].blocks);
+});
+
+test('HM-04 the page was opened from a friend\'s code: the screen that reads is there at once, and only once', {timeout: 60_000}, async t => {
+    const page = await personOf(environment(), t, 'hm4', {home: true, address: 'https://editor.example/?twPlusCoCreationJoin=rear&twPlusCoCreationSwap=0'});
+    await page.waitForSelector('.tw-plus-pairing[data-screen="2"]');
+    assert.equal(await page.isVisible('.tw-plus-pairing__swap'), false);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.tw-plus-pairing', {state: 'detached'});
+    await inPage(page, api => api.openOther(), null);
+    await poll(() => text(page), now => now.includes('友だちを招待'), 8000, 'the start again');
+    assert.equal(await page.$('.tw-plus-pairing'), null);
 });
 });

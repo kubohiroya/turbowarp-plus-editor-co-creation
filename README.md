@@ -23,12 +23,21 @@ import * as hub from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 
 const home = createCoCreationHome({ // after installWorkspaceHub(vm, …)
     vm, hub, document, container: () => codeArea, locale: () => 'en', notice: showNotice,
-    decode: createDecoder(new URL('static/co-creation/zxing_reader.wasm', document.baseURI))
+    decode: createDecoder(new URL('static/co-creation/zxing_reader.wasm', document.baseURI)),
+    address: location.href, editorAddress // what a friend opens, with the argument that turns the co-creation on
 });
 const panel = home.mount(element); // the panel: invite, join, hand over, end
 ```
 
 `zxing_reader.wasm` comes with this package: serve it where the page can read it. The reader is loaded when the camera is first used.
+
+With `editorAddress`, the first screen of an invitation shows a QR code that opens the editor for a friend. `address` is what this page was opened with; these arguments are read from it. The request to join counts once: after `createCoCreationHome`, take it out of the address with `history.replaceState(history.state, '', withoutJoin(location.href))`.
+
+| Argument | Meaning |
+| --- | --- |
+| `twPlusCoCreationJoin=rear` | Opens the screen to join at once (the QR code for a friend adds it) |
+| `twPlusCoCreationSwap=1` or `0` | Offers the “Switch roles” button or not. It comes before the choice in the settings |
+| `twPlusCoCreationAutoStart=1` to `60`, or `off` | Seconds until two devices that see each other start by themselves in face-to-face mode; `off`: only when told to. It comes before the choice in the settings. Both devices follow the one that invites |
 
 `home` follows the project of the VM: when another one is opened, it leaves the session and connects to the new project. The connection goes on while no panel is mounted. `attachCoCreation` is the same for one project (one port of workspace-hub), without the panel.
 
