@@ -18,7 +18,7 @@ const dialogOf = (page: Page) => page.evaluate(() => {
     const dialog = document.querySelector<HTMLDialogElement>('.tw-plus-pairing');
     return dialog && {
         title: dialog.querySelector('h2')!.textContent, status: dialog.querySelector('.tw-plus-pairing__status')!.textContent!,
-        buttons: [...dialog.querySelectorAll('button')].filter(each => !each.hidden && each.textContent).map(each => each.textContent!)
+        buttons: [...dialog.querySelectorAll('button')].filter(each => each.checkVisibility() && each.textContent).map(each => each.textContent!)
     };
 });
 const press = (page: Page, name: string) => page.evaluate(what => document.querySelector<HTMLElement>(what)!.click(), `.tw-plus-pairing__${name}`);
@@ -48,7 +48,7 @@ test('PD-01 the two open the dialogs and turn the screens to each other: the gue
     await says(a, /友だちの作品に参加/);
     // 招待しただけでは、部屋はない
     assert.equal(await inPage(a, api => api.state(), null), null);
-    assert.deepEqual(await dialogOf(a).then(dialog => [dialog!.title, dialog!.buttons]), ['友だちを招待', ['やめる']]);
+    assert.deepEqual(await dialogOf(a).then(dialog => [dialog!.title, dialog!.buttons]), ['友だちを招待', ['←', 'やめる']]);
     const from = Date.now();
     await pair(b, 'guest');
     const fits = await b.evaluate(() => {

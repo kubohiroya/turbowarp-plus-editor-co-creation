@@ -13,7 +13,7 @@ import type {CoPage} from './page-api.ts';
 
 
 const root = fileURLToPath(new URL('../../dist/test-page/', import.meta.url));
-const types: Record<string, string> = {'.html': 'text/html', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png',
+const types: Record<string, string> = {'.css': 'text/css', '.html': 'text/html', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png',
     '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.cur': 'image/x-icon', '.json': 'application/json', '.wasm': 'application/wasm'};
 
 function fileOf(path: string): string | undefined {

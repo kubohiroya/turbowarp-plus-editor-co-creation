@@ -46,8 +46,11 @@ async function buildTestPage(): Promise<void> {
     for (const file of [...SCRATCH_BLOCKS_FILES, 'media']) cpSync(blocks + file, out + 'scratch-blocks/' + file, {recursive: true});
     cpSync(require.resolve('@kubohiroya/turbowarp-plus-editor-workspace-hub/hub-worker.js'), out + 'hub-worker.js');
     cpSync(at('dist/zxing_reader.wasm'), out + 'zxing_reader.wasm');
+    // 枠の見た目は、製品ではエディターが読み込む
+    cpSync(require.resolve('@kubohiroya/turbowarp-plus-editor-windows/styles.css'), out + 'windows.css');
     writeFileSync(out + 'index.html', [
         '<!doctype html><meta charset="utf-8"><title>co-creation test tab</title>',
+        '<link rel="stylesheet" href="windows.css">',
         ...SCRATCH_BLOCKS_FILES.map(file => `<script src="scratch-blocks/${file}"></script>`),
         '<script src="vendor.js"></script>',
         '<script type="module" src="page.js"></script>', ''

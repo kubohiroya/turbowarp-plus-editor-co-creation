@@ -23,12 +23,20 @@ import * as hub from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 
 const home = createCoCreationHome({ // installWorkspaceHub(vm, …) の後で
     vm, hub, document, container: () => codeArea, locale: () => 'ja', notice: showNotice,
-    decode: createDecoder(new URL('static/co-creation/zxing_reader.wasm', document.baseURI))
+    decode: createDecoder(new URL('static/co-creation/zxing_reader.wasm', document.baseURI)),
+    address: location.href, editorAddress // 友だちが開くアドレス。共同編集を有効にする引数を含める
 });
 const panel = home.mount(element); // パネル：招待・参加・担当の受け渡し・終える
 ```
 
 `zxing_reader.wasm` はこのパッケージに入っています。ページから読める場所に置いてください。読み取り器は、カメラを使うときに初めて読み込みます。
+
+`editorAddress` を渡すと、招待の最初の画面に、友だちがエディターを開くための QR コードが出ます。`address` は、開いたときのアドレスです。次の引数を読みます。参加の印は1回だけ使うので、`createCoCreationHome` を呼んだ後に、`history.replaceState(history.state, '', withoutJoin(location.href))` でアドレスから消してください。
+
+| 引数 | 意味 |
+| --- | --- |
+| `twPlusCoCreationJoin=rear` | 参加の画面をすぐに開く（友だち用の QR コードが付ける） |
+| `twPlusCoCreationSwap=1`・`0` | 「役割を交代」のボタンを出す・出さない。設定の画面での指定より優先する |
 
 `home` は、VM が開いている作品に付いていきます。別の作品を開くと、共同編集から離れて新しい作品につなぎ直します。パネルを表示していない間も、つながりは続きます。`attachCoCreation` は、作品1つ（workspace-hub の口1つ）だけを扱う、パネルのない形です。
 

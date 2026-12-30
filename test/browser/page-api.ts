@@ -86,9 +86,9 @@ export interface CoPage {
     /** The GUI's list of sprites, imitated: one tile per sprite. */
     tiles(): void;
     /** The whole of the package: lines, dialogs, the band and the owner panel. */
-    attach(): void;
+    attach(address?: string): void;
     /** The same with the panel, following the project of the VM. Its elements: `#code-area` and `#panel`. */
-    home(): void;
+    home(address?: string): void;
     /** The code area is made anew, as when the GUI changes its layout. */
     renewCodeArea(): void;
     /** Another project takes the place of this one. */
@@ -96,7 +96,8 @@ export interface CoPage {
     /** The project gets a file, as after its first save. */
     saveFile(name: string): Promise<void>;
     key(): string | undefined;
-    pair(side: RoomSide): Promise<void>;
+    /** `way`: `null` opens the choice. */
+    pair(side: RoomSide, way?: 'rear' | 'face' | null): Promise<void>;
     /** Opens the question whether to end the co-creation. */
     end(): void;
     /** Only the lines, unless `attach` made them. `guest`: without a room, it asks the other side for the project. */

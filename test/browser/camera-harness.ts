@@ -57,12 +57,12 @@ function fakeCamera(allowed: boolean): void {
     };
 }
 /** One person's tab, with the package attached (`attach`) or its panel (`home`). */
-export async function personOf(environment: TestEnvironment, t: TestContext, id: string, {allowed = true, home = false} = {}): Promise<Page> {
+export async function personOf(environment: TestEnvironment, t: TestContext, id: string, {allowed = true, home = false, address = ''} = {}): Promise<Page> {
     const context = await environment.newContext(t);
     await context.addInitScript(fakeCamera, allowed);
     const page = await hubPage(environment, context, id);
     await toFront(page);
-    await inPage(page, (api, arg) => { if (arg) api.home(); else api.attach(); }, home);
+    await inPage(page, (api, arg) => { if (arg.home) api.home(arg.address || undefined); else api.attach(arg.address || undefined); }, {home, address});
     return page;
 }
 /** Each camera sees the other's screen, until the test ends. */
@@ -73,7 +73,7 @@ export function facing(t: TestContext, a: Page, b: Page): void {
         while (on) {
             const url = await from.evaluate(() => {
                 const canvas = document.querySelector<HTMLCanvasElement>('.tw-plus-pairing__code');
-                return canvas && canvas.style.display !== 'none' ? canvas.toDataURL() : null;
+                return canvas?.offsetParent ? canvas.toDataURL() : null;
             });
             await to.evaluate(seen => (globalThis as any).camera.see(seen), url);
             await new Promise(resolve => setTimeout(resolve, 60));

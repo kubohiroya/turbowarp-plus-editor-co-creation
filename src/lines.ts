@@ -317,7 +317,10 @@ export function createLines(options: LinesOptions): Lines {
     const leave = () => handle.dispose();
     options.window.addEventListener('pagehide', leave);
     const handle: Lines = {
-        offer: () => add(FIRST).peer.offer(),
+        offer() {
+            over = false;
+            return add(FIRST).peer.offer();
+        },
         answer(offer) {
             over = false;
             return add(FIRST).peer.answer(offer);

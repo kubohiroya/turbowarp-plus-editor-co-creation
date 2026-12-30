@@ -3,13 +3,16 @@
 // つなぐための情報（offer・answer）を、QR コードの組にして渡す（docs/design.ja.md）。
 //
 // - 長いので何枚かに分ける。粗いコードほどカメラで読みやすいので、`MAX_VERSION` までの大きさにする。
-// - 中身は「種類・この文の印・どの文への答えか・確かめの数・情報」。カメラには、前のやり取りのコードや、
+// - 中身は「形式の版・種類・見せる側・この文の印・どの文への答えか・確かめの数・情報」。カメラには、前のやり取りのコードや、
 //   別の組のコードも映る。種類と印が合わない組は捨て、読めた新しい組を集め直す。
 
+import type {RoomSide} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 import {createStructuredAppend, StructuredAppendAssembler, type StructuredAppendSymbol} from '@kubohiroya/qrcode-structured-append';
 
 export interface PairMessage {
     kind: 'offer' | 'answer';
+    /** Who shows it: whether the project is theirs. */
+    side: RoomSide;
     id: string;
     /** For an answer, the id of its offer. */
     to: string;
@@ -23,7 +26,7 @@ export interface CodeRead {
     readonly sequenceId: string;
 }
 
-const FORMAT = 'twco1';
+const FORMAT = 'twco2';
 const MAX_VERSION = 15;
 
 /** Tells a damaged or mixed message, not a forged one. */
@@ -33,25 +36,29 @@ function checkOf(text: string): string {
     return (hash >>> 0).toString(36);
 }
 
-export function makeCodes({kind, id, to, data}: PairMessage): StructuredAppendSymbol[] {
-    return createStructuredAppend([FORMAT, kind, id, to || '-', checkOf(data), data].join(' '), {level: 'M', maxVersion: MAX_VERSION});
+export function makeCodes({kind, side, id, to, data}: PairMessage): StructuredAppendSymbol[] {
+    return createStructuredAppend([FORMAT, kind, side, id, to || '-', checkOf(data), data].join(' '), {level: 'M', maxVersion: MAX_VERSION});
 }
 function parse(text: string): PairMessage | null {
-    const found = /^(\S+) (offer|answer) (\S+) (\S+) (\S+) ([^]+)$/.exec(text);
-    if (!found || found[1] !== FORMAT || checkOf(found[6]) !== found[5]) return null;
-    return {kind: found[2] as PairMessage['kind'], id: found[3], to: found[4] === '-' ? '' : found[4], data: found[6]};
+    const found = /^(\S+) (offer|answer) (host|guest) (\S+) (\S+) (\S+) ([^]+)$/.exec(text);
+    if (!found || found[1] !== FORMAT || checkOf(found[7]) !== found[6]) return null;
+    return {kind: found[2] as PairMessage['kind'], side: found[3] as RoomSide, id: found[4], to: found[5] === '-' ? '' : found[5], data: found[7]};
 }
 
 /** Collects codes until a message `wants` is whole. */
 export class CodeCollector {
     private readonly assembler = new StructuredAppendAssembler();
     private readonly wants: (message: PairMessage) => boolean;
+    /** Codes of this package in another version, which this one cannot read. */
+    private readonly onOther: () => void;
 
-    constructor(wants: (message: PairMessage) => boolean) {
+    constructor(wants: (message: PairMessage) => boolean, onOther: () => void = () => {}) {
         this.wants = wants;
+        this.onOther = onOther;
     }
     get received(): number { return this.assembler.received(); }
     get required(): number { return this.assembler.count(); }
+    get missing(): number[] { return this.assembler.missing(); }
 
     add(read: CodeRead): PairMessage | null {
         // 1枚に収まる文には、組の見出しがない
@@ -67,8 +74,10 @@ export class CodeCollector {
                 this.assembler.add(part);
             }
             if (!this.assembler.isComplete()) return null;
-            const message = parse(this.assembler.text());
+            const text = this.assembler.text();
             this.assembler.clear();
+            const message = parse(text);
+            if (!message && /^twco\d+ /.test(text) && !text.startsWith(`${FORMAT} `)) this.onOther();
             return message && this.wants(message) ? message : null;
         } catch {
             this.assembler.clear();

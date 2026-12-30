@@ -4,7 +4,6 @@
 
 import type {PairingState, PairProblem} from './pairing.ts';
 import type {RoomSide} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
-import type {CameraProblem} from './camera.ts';
 
 export interface PairingWords {
     title: Record<RoomSide, string>;
@@ -14,14 +13,12 @@ export interface PairingWords {
     retry: string;
     cancel: string;
     stop: string;
-    switchCamera: string;
     code: string;
     video: string;
-    phase: Record<Exclude<PairingState['phase'], 'failed' | 'done'>, string>;
+    phase: Record<Exclude<PairingState['phase'], 'idle' | 'failed' | 'done'>, string>;
     lost: Record<RoomSide, string>;
     reading(received: number, required: number): string;
     done: Record<RoomSide | 'again', string>;
-    camera: Record<CameraProblem | 'opening', string>;
     problem: Record<PairProblem, string>;
     band: {lost: string; over: string; reconnect: string; alone: string; hide: string};
     end: {
@@ -45,7 +42,6 @@ const WORDS: Record<'ja' | 'en', PairingWords> = {
         retry: 'もう一度',
         cancel: 'やめる',
         stop: '受け取りをやめる',
-        switchCamera: 'カメラを切り替える',
         code: '相手に見せるコード',
         video: 'カメラの映像',
         phase: {
@@ -63,13 +59,12 @@ const WORDS: Record<'ja' | 'en', PairingWords> = {
         },
         reading: (received, required) => `読み取り中（${required}枚のうち${received}枚）`,
         done: {host: '友だちとつながりました。', guest: '友だちの作品を開きました。', again: 'もう一度つながりました。'},
-        camera: {
-            opening: 'カメラの使用を許可してください。',
-            denied: 'カメラを使えません。ブラウザーの設定で、このページにカメラの使用を許可してください。',
-            none: 'カメラが見つからないか、ほかのアプリが使っています。'
-        },
         problem: {
-            'not-connected': 'コードは読み取れましたが、つながりませんでした。2台が同じ Wi-Fi につながっているか確かめてください。',
+            denied: 'カメラを使えません。ブラウザーの設定で、このページにカメラの使用を許可してください。',
+            none: 'カメラが見つからないか、ほかのアプリが使っています。',
+            'same-side': '2台が、どちらも「招待」か、どちらも「参加」になっています。作品を持っている人が招待、もう1人が参加を選んでください。',
+            version: '2台の Plus Editor の版が違います。2台とも、ページを開き直してください。',
+            'not-connected': 'コードは読み取れましたが、つながりませんでした。2台が同じ Wi-Fi につながっているか確かめてください。学校などの Wi-Fi は、端末どうしの通信を止めていることがあります。そのときは、スマートフォンのテザリングに2台ともつないでみてください。',
             over: '友だちは、この共同編集を終えたか、ほかの人との作業を始めています。もう一度参加するには、新しい作品を開いてください。',
             error: 'うまくいきませんでした。もう一度やってみてください。',
             full: '友だちは、ほかの人と作業しています。',
@@ -106,7 +101,6 @@ const WORDS: Record<'ja' | 'en', PairingWords> = {
         retry: 'Try again',
         cancel: 'Cancel',
         stop: 'Stop receiving',
-        switchCamera: 'Switch camera',
         code: 'The code to show',
         video: 'What the camera sees',
         phase: {
@@ -124,13 +118,12 @@ const WORDS: Record<'ja' | 'en', PairingWords> = {
         },
         reading: (received, required) => `Reading (${received} of ${required})`,
         done: {host: 'You are connected.', guest: "Opened your friend's project.", again: 'You are connected again.'},
-        camera: {
-            opening: 'Allow the use of the camera.',
-            denied: 'The camera cannot be used. Allow it for this page in the settings of the browser.',
-            none: 'There is no camera, or another app is using it.'
-        },
         problem: {
-            'not-connected': 'The codes were read, but the connection failed. Check that both devices are on the same Wi-Fi.',
+            denied: 'The camera cannot be used. Allow it for this page in the settings of the browser.',
+            none: 'There is no camera, or another app is using it.',
+            'same-side': 'Both devices invite, or both join. Whoever has the project invites, the other one joins.',
+            version: 'The two devices have different versions of Plus Editor. Reload the page on both.',
+            'not-connected': 'The codes were read, but the connection failed. Check that both devices are on the same Wi-Fi. Some networks, such as those of schools, keep devices apart. If so, try connecting both to the hotspot of a phone.',
             over: 'Your friend has ended this session or started working with another person. To join again, open a new project.',
             error: 'It did not work. Try again.',
             full: 'Your friend is working with another person.',
