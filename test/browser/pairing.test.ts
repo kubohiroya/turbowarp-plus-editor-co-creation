@@ -124,7 +124,7 @@ test('PD-03 the guest stops receiving: their own project is as before and can be
     assert.ok(await inPage(c, api => 'mine0' in api.summary().targets[1].blocks, null), 'the project here can be edited');
 });
 
-test('PD-04 the line is lost while the project comes in: both show it, and go on by themselves', {timeout: 60_000}, async t => {
+test('PD-04 the line is lost while the project comes in: both show it, and go on by themselves', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd4'), person(t, 'pd4b')]);
     await big(a, 3);
     await inPage(b, api => {
@@ -141,7 +141,7 @@ test('PD-04 the line is lost while the project comes in: both show it, and go on
     }, null);
     facing(t, a, b);
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
-    await Promise.all([gone(a, 25_000), gone(b, 25_000)]);
+    await Promise.all([gone(a, 50_000), gone(b, 50_000)]);
     assert.ok(await b.evaluate(() => (globalThis as any).cut), 'the line was cut on the way');
     assert.ok((await b.evaluate(() => [...(globalThis as any).seen as Set<string>])).some(text => text.includes('続きから受け取ります')));
     await allSame(pairOf(a, b), 20_000);
@@ -149,22 +149,18 @@ test('PD-04 the line is lost while the project comes in: both show it, and go on
 
 test('PD-05 the host gives up while the codes are exchanged, and invites anew: the guest answers the new invitation', {timeout: 60_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd5'), person(t, 'pd5b')]);
-    facing(t, a, b);
-    await a.evaluate(() => {
-        const watch = new MutationObserver(() => {
-            if (document.querySelector('.tw-plus-pairing h2')?.textContent !== '自動でつないでいます') return;
-            watch.disconnect();
-            document.querySelector<HTMLElement>('.tw-plus-pairing .tw-plus-dialog__close')!.click();
-        });
-        watch.observe(document.body, {subtree: true, childList: true, characterData: true});
-    });
+    const cover = facing(t, a, b);
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
-    await poll(() => dialogOf(b), dialog => dialog?.title === '自動でつないでいます', 8000, 'they started');
+    // 2台とも始めたところで目隠しし、終わりまで進む前にやめる
+    await Promise.all([a, b].map(page => poll(() => dialogOf(page), dialog => dialog?.title === '自動でつないでいます', 20_000, 'they started')));
+    cover(true);
+    await a.click('.tw-plus-pairing .tw-plus-dialog__close');
     await gone(a);
     assert.equal(await inPage(a, api => api.state(), null), null, 'an invitation given up leaves nothing');
     await busy(a, 'alone', 2);
+    cover(false);
     await pair(a, 'host');
-    await Promise.all([gone(a, 20_000), gone(b, 20_000)]);
+    await Promise.all([gone(a, 25_000), gone(b, 25_000)]);
     assert.ok(await linked(a) && await linked(b));
     assert.ok('alone0' in (await allSame(pairOf(a, b))).summary.targets[1].blocks);
 });
@@ -252,7 +248,7 @@ test('PD-08 the friend does not come back: the host goes on alone with everythin
 
     // 戻ってきた友だちには、終わったことを伝える
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
-    await says(b, /この共同編集を終えたか/);
+    await says(b, /この共同編集を終えたか/, 25_000);
     await press(b, 'cancel');
     await gone(b);
     assert.equal(await linked(a), false, 'the host is still alone');

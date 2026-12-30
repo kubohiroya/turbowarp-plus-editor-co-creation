@@ -5,7 +5,8 @@
 
 import {
     shareSessionOf,
-    attachWorkspaceHub, coCreationRoom, editGateOf, installWorkspaceHub, workspaceHubReady, type CoCreationRoom, type TargetKey
+    attachWorkspaceHub, coCreationRoom, editGateOf, installWorkspaceHub, withSaveArbitration, workspaceHubReady, type CoCreationRoom,
+    type PreparedSave, type TargetKey
 } from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 import {attachCoCreation, createCoCreationHome, createDecoder, type CoCreation} from '../../src/index.ts';
 import {createLines, type Lines} from '../../src/lines.ts';
@@ -327,7 +328,17 @@ const api: CoPage = {
     },
     async saveFile(name) {
         const folder = await navigator.storage.getDirectory();
-        fileHandle = await folder.getFileHandle(name, {create: true});
+        const handle = await folder.getFileHandle(name, {create: true});
+        const {vm} = instance();
+        const inner = async (): Promise<PreparedSave> => ({assertCurrent() {}, serialize: run => run(), commit() {}});
+        const prepared = await withSaveArbitration(inner)(vm, run => run(), () => true, {kind: 'handle', handle});
+        prepared!.assertCurrent();
+        const writable = await handle.createWritable();
+        await writable.write(prepared!.serialize(() => JSON.stringify(vm.toJSON())));
+        await writable.close();
+        prepared!.commit();
+        // The GUI sets the handle after the write
+        fileHandle = handle;
         guiChanged?.();
     },
     key: () => coCreationRoom(instance().vm)?.key,
