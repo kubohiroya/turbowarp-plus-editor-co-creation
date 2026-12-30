@@ -19,6 +19,11 @@ export interface OwnerWords {
     came(name: string): string;
     kept(name: string): string;
     failed(name: string): string;
+    /** In the list of the panel. */
+    list: string;
+    whose: Record<OwnerCase, string>;
+    /** A button of the list, read with the sprite it is for. */
+    of(name: string, label: string): string;
     /** On the tile of a sprite. */
     mark: Record<'other' | 'free' | 'asked', string>;
 }
@@ -45,6 +50,9 @@ const WORDS: Record<'ja' | 'en', OwnerWords> = {
         came: name => `「${name}」があなたの担当になりました。`,
         kept: name => `「${name}」は、友だちがまだ使っています。`,
         failed: name => `「${name}」の担当を変えられませんでした。もう一度試してください。`,
+        list: 'スプライトの担当',
+        whose: {mine: 'あなた', giving: '渡しています…', other: '友だち', asking: '友だちに頼んでいます', free: '空き'},
+        of: (name, label) => `「${name}」：${label}`,
         mark: {other: '友だち', free: '空き', asked: 'お願い'}
     },
     en: {
@@ -68,6 +76,9 @@ const WORDS: Record<'ja' | 'en', OwnerWords> = {
         came: name => `"${name}" is yours to edit now.`,
         kept: name => `Your friend is still using "${name}".`,
         failed: name => `Who edits "${name}" could not be changed. Please try again.`,
+        list: 'Who edits each sprite',
+        whose: {mine: 'You', giving: 'Handing over…', other: 'Your friend', asking: 'Asking your friend', free: 'Nobody'},
+        of: (name, label) => `"${name}": ${label}`,
         mark: {other: 'Friend', free: 'Free', asked: 'Asked'}
     }
 };

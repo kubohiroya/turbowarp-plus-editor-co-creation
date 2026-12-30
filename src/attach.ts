@@ -7,7 +7,7 @@ import type {DecodeCodes} from './camera.ts';
 import {openEndDialog} from './end-dialog.ts';
 import {createLines, type Lines, type LinesOptions} from './lines.ts';
 import {pairingWords} from './messages-pairing.ts';
-import {createOwnerPanel} from './owner-panel.ts';
+import {createOwnerPanel, createOwners, type Owners} from './owner-panel.ts';
 import {openPairingDialog, type PairingDialog, type PairingDialogOptions} from './pairing-dialog.ts';
 import {createReconnectBand} from './reconnect-band.ts';
 
@@ -21,6 +21,8 @@ export interface CoCreationOptions {
     /** Reads QR codes: `createDecoder`. */
     decode: DecodeCodes;
     notice(text: string): void;
+    /** Whether `room` is still that of the project on the page. False: the room is gone here because another project was opened. */
+    current?(): boolean;
     peer?: LinesOptions['peer'];
     windows?: PairingDialogOptions['windows'];
     bandMs?: number;
@@ -29,6 +31,7 @@ export interface CoCreationOptions {
 }
 export interface CoCreation {
     readonly lines: Lines;
+    readonly owners: Owners;
     /** Opens the dialog. In a room already, the side is the one this person has. */
     pair(side: RoomSide): Promise<PairingDialog>;
     /** Asks, then ends the co-creation for both. Resolves to whether this person wanted it. */
@@ -65,7 +68,7 @@ export function attachCoCreation(options: CoCreationOptions): CoCreation {
     let last = room.state();
     const offEnd = room.onChange(() => {
         const state = room.state();
-        if (last && !state && (last.id || last.linked || last.side === 'guest')) notice(pairingWords(locale()).end.done[last.ending ?? 'asked']);
+        if (last && !state && (options.current?.() ?? true) && (last.id || last.linked || last.side === 'guest')) notice(pairingWords(locale()).end.done[last.ending ?? 'asked']);
         last = state;
     });
     const band = createReconnectBand({
@@ -73,12 +76,14 @@ export function attachCoCreation(options: CoCreationOptions): CoCreation {
         alone() { void end().catch(error => log?.('co-creation: it was not ended', error)); },
         reconnect() { void pair(room.side()!).catch(error => log?.('pairing: the dialog did not open', error)); }
     });
-    const panel = createOwnerPanel({document, container, room, locale, notice});
+    const owners = createOwners({room, locale, notice});
+    const panel = createOwnerPanel({document, container, room, locale, notice, owners});
     return {
-        lines, pair, end,
+        lines, owners, pair, end,
         dispose() {
             offEnd();
             panel.dispose();
+            owners.dispose();
             band.dispose();
             void open?.then(dialog => dialog.close());
             lines.dispose();

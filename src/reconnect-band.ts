@@ -27,7 +27,7 @@ export function createReconnectBand(options: ReconnectBandOptions): {dispose(): 
     element.className = RECONNECT_BAND_CLASS;
     element.hidden = true;
     Object.assign(element.style, {
-        boxSizing: 'border-box', width: 'max-content', maxWidth: 'calc(100vw - 16px)',
+        pointerEvents: 'auto', boxSizing: 'border-box', width: 'max-content', maxWidth: 'calc(100vw - 16px)',
         position: 'absolute', top: '0', left: '50%', transform: 'translateX(-50%)', zIndex: '1002', alignItems: 'center', gap: '0.75rem',
         padding: '0.375rem 0.75rem', borderRadius: '0 0 0.5rem 0.5rem', background: 'rgba(255, 191, 0, 0.95)', color: '#000', fontSize: '0.8125rem'
     });

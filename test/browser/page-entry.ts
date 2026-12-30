@@ -4,9 +4,10 @@
 // 前面・作品・VM の結線は、workspace-hub の試験のページと同じもの。
 
 import {
+    shareSessionOf,
     attachWorkspaceHub, coCreationRoom, editGateOf, installWorkspaceHub, workspaceHubReady, type CoCreationRoom, type TargetKey
 } from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
-import {attachCoCreation, createDecoder, type CoCreation} from '../../src/index.ts';
+import {attachCoCreation, createCoCreationHome, createDecoder, type CoCreation} from '../../src/index.ts';
 import {createLines, type Lines} from '../../src/lines.ts';
 import type {BlockSummary, CoPage, PageInstance, TargetSummary, VmSummary} from './page-api.ts';
 
@@ -187,6 +188,9 @@ function holdSends() {
     }};
 }
 
+let urlId: string | null = null;
+let fileHandle: FileSystemFileHandle | null = null;
+let guiChanged: (() => void) | null = null;
 let coCreation: CoCreation | null = null;
 let lines: Lines | null = null;
 let held: ReturnType<typeof holdSends> | null = null;
@@ -213,7 +217,7 @@ function keyOf(name: string): TargetKey {
     if (!found) throw new Error(`no key for ${name}`);
     return found.key;
 }
-const joining = () => room().works().find(({what}) => what === 'join');
+const joining = () => coCreationRoom(instance().vm)?.works().find(({what}) => what === 'join');
 
 const api: CoPage = {
     createInstance, instance, loadProject, summary, settle, setPageFront, keyOf,
@@ -235,14 +239,18 @@ const api: CoPage = {
         return JSON.stringify(targetJson(false, spriteName, {costumes: [costumeOf(big, 'big')]}));
     },
     async start(urlProjectId) {
+        urlId = urlProjectId;
         const {vm} = instance();
         const replaceProject = async (json: string) => {
             vm.quit();
             await vm.loadProject(json);
         };
         installWorkspaceHub(vm, {
-            document, workerUrl, readFileHandle: () => null, readFolderHandle: () => null, readUrlProjectId: () => urlProjectId,
-            readTitle: () => 'Project', subscribe: () => () => {}, getLocale: () => 'en', vmModules, replaceProject, setProjectChanged: () => {}
+            document, workerUrl, readFileHandle: () => fileHandle, readFolderHandle: () => null, readUrlProjectId: () => urlId,
+            readTitle: () => 'Project', subscribe: listener => {
+                guiChanged = listener;
+                return () => {};
+            }, getLocale: () => 'en', vmModules, replaceProject, setProjectChanged: () => {}
         });
         await workspaceHubReady(document);
         attachWorkspaceHub({
@@ -295,6 +303,34 @@ const api: CoPage = {
         });
         lines = coCreation.lines;
     },
+    renewCodeArea() {
+        document.querySelector('#code-area')?.remove();
+        const area = document.createElement('div');
+        area.id = 'code-area';
+        area.style.cssText = 'position:relative;height:200px';
+        document.body.append(area);
+    },
+    home() {
+        api.renewCodeArea();
+        const panel = document.createElement('div');
+        panel.id = 'panel';
+        document.body.append(panel);
+        const home = createCoCreationHome({
+            vm: instance().vm, hub: {coCreationRoom, shareSessionOf}, document, container: () => document.querySelector('#code-area'),
+            locale: () => 'ja', decode: createDecoder('/zxing_reader.wasm'), notice: text => { notices.push(text); }, peer, bandMs: 800, connectMs: 6000, log
+        });
+        home.mount(panel);
+    },
+    async openOther() {
+        urlId = null;
+        await loadProject();
+    },
+    async saveFile(name) {
+        const folder = await navigator.storage.getDirectory();
+        fileHandle = await folder.getFileHandle(name, {create: true});
+        guiChanged?.();
+    },
+    key: () => coCreationRoom(instance().vm)?.key,
     end() { void coCreation!.end(); },
     async pair(side) { await coCreation!.pair(side); },
     lines(guest) {

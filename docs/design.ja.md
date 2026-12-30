@@ -11,7 +11,8 @@
 
 | ファイル（`src/`） | 責務 |
 |---|---|
-| `attach.ts` | 入口 `attachCoCreation`。下のものをまとめ、終えたことを知らせる |
+| `home.ts`・`home-view.ts` | エディターに置く入口 `createCoCreationHome`。今の作品の口につなぎ、作品が変わったらつなぎ直す。パネルの中身 |
+| `attach.ts` | 作品1つ分の入口 `attachCoCreation`。下のものをまとめ、終えたことを知らせる |
 | `peer.ts` | WebRTC のデータチャンネル1本。分割、送りすぎの防止、生きているかの確認 |
 | `lines.ts` | タブの線の管理。作品を運ぶ1本と予備の1本、途中参加の受け渡しの始まり |
 | `pair-codes.ts` | つなぐための情報と、QR コードの組の変換 |
@@ -53,7 +54,8 @@
 - カメラがない端末では、つなげない。代わりの渡し方はまだない。
 - いっしょに作れるのは2人まで。
 - 本物のカメラ、別々の機械、Chromium 以外のブラウザーでは、確かめていない。
-- 口は作品ごとに1つ。別の作品を開いたら、呼ぶ側が `dispose()` して新しい口でつなぎ直す。
+- 口は作品ごとに1つ。`createCoCreationHome` は、別の作品を開いたら新しい口につなぎ直し、共同編集から離れたことを知らせる。`attachCoCreation` を直接使うときは、呼ぶ側が `dispose()` してつなぎ直す。
+- 同じ作品を自分のタブ2つ以上で開いていて、その1つで初めてファイルに保存すると、保存したタブの編集が友だちに届かなくなる。workspace-hub が、保存したタブを別の作品に移すため。直すのは workspace-hub の側。タブが1つなら続けられる。
 
 ## 6. 試験
 
@@ -65,6 +67,7 @@
 | JN2 | 途中からの参加 | `test/browser/join.test.ts` |
 | PD | つなぐ画面、つなぎ直し、終える操作 | `test/browser/pairing.test.ts` |
 | OW | 担当の受け渡し | `test/browser/owners.test.ts` |
+| HM | パネルのボタンでの一通り、別の作品を開いたとき、初めての保存 | `test/browser/home.test.ts` |
 
 ブラウザーの試験は、同じ機械のヘッドレスの Chromium で行う。カメラは、相手の画面のコードを映す模擬で代える。scratch-vm・scratch-blocks・workspace-hub は本物を使う。
 
