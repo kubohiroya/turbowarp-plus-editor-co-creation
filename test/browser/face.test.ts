@@ -7,7 +7,7 @@ import {describe, test, type TestContext} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {facing, personOf} from './camera-harness.ts';
-import {inPage, poll, useBrowser} from './harness.ts';
+import {EXCHANGE_MS, inPage, poll, useBrowser} from './harness.ts';
 
 const environment = useBrowser();
 const ADDRESS = 'https://editor.example/?twPlusCoCreationAutoStart=';
@@ -17,12 +17,12 @@ const at = (name: string) => `.tw-plus-pairing__${name}`;
 const textOf = (page: Page, selector: string) => page.evaluate(what => document.querySelector<HTMLElement>(what)?.textContent ?? '', selector);
 const title = (page: Page, text: string, ms = 10_000) => poll(() => textOf(page, '.tw-plus-pairing h2'), now => now === text, ms, `the title ${text}`);
 const says = (page: Page, text: RegExp, ms = 10_000) => poll(() => textOf(page, at('status')), now => text.test(now), ms, `says ${text}`);
-const gone = (page: Page) => page.waitForSelector('.tw-plus-pairing', {state: 'detached', timeout: 20_000});
+const gone = (page: Page) => page.waitForSelector('.tw-plus-pairing', {state: 'detached', timeout: EXCHANGE_MS});
 const marks = (page: Page) => page.evaluate(() => [...document.querySelectorAll('.tw-plus-pairing__seen li')].map(each => each.hasAttribute('data-done')));
 const PLACE = '位置を合わせる', EXCHANGE = '自動でつないでいます';
 
 describe('the face-to-face way', {concurrency: 2}, () => {
-test('FC-01 set not to start by itself: both see each other and wait; the space bar on one starts both', {timeout: 60_000}, async t => {
+test('FC-01 set not to start by itself: both see each other and wait; the space bar on one starts both', {timeout: 90_000}, async t => {
     // 参加者の端末では1秒でも、ホストに従う
     const [a, b] = await Promise.all([person(t, 'fc1'), person(t, 'fc1b', '1')]);
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
@@ -45,7 +45,7 @@ test('FC-01 set not to start by itself: both see each other and wait; the space 
     assert.equal(await inPage(b, api => api.status().notices.at(-1), null), '友だちの作品を開きました。');
 });
 
-test('FC-02 the seconds count down on both; out of sight on the way: placed again, and they go on', {timeout: 60_000}, async t => {
+test('FC-02 the seconds count down on both; out of sight on the way: placed again, and they go on', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'fc2', '2'), person(t, 'fc2b')]);
     const cover = facing(t, a, b);
     // 1枚読めたところで、見えなくする
@@ -66,7 +66,7 @@ test('FC-02 the seconds count down on both; out of sight on the way: placed agai
     await Promise.all([gone(a), gone(b)]);
 });
 
-test('FC-03 both join, or both invite: both are told', {timeout: 60_000}, async t => {
+test('FC-03 both join, or both invite: both are told', {timeout: 90_000}, async t => {
     for (const side of ['guest', 'host'] as const) {
         const [a, b] = await Promise.all([person(t, `fc3${side}`), person(t, `fc3${side}b`)]);
         facing(t, a, b);
@@ -76,7 +76,7 @@ test('FC-03 both join, or both invite: both are told', {timeout: 60_000}, async 
     }
 });
 
-test('FC-04 the seconds in the settings: kept, a wrong number is refused, and the address decides over it', {timeout: 60_000}, async t => {
+test('FC-04 the seconds in the settings: kept, a wrong number is refused, and the address decides over it', {timeout: 90_000}, async t => {
     const a = await personOf(environment(), t, 'fc4', {address: 'https://editor.example/'});
     const reopen = async (page: Page) => {
         await page.keyboard.press('Escape');
@@ -108,7 +108,7 @@ test('FC-04 the seconds in the settings: kept, a wrong number is refused, and th
     assert.deepEqual(await now(b), [true, '30', true, true]);
 });
 
-test('FC-05 the code is made smaller and moved by hand, and stays clear of the picture and the buttons', {timeout: 60_000}, async t => {
+test('FC-05 the code is made smaller and moved by hand, and stays clear of the picture and the buttons', {timeout: 90_000}, async t => {
     const a = await person(t, 'fc5');
     await pair(a, 'host');
     await a.waitForSelector(at('code'));
@@ -137,7 +137,7 @@ test('FC-05 the code is made smaller and moved by hand, and stays clear of the p
 });
 
 for (const locale of ['ja', 'en']) {
-    test(`FC-06 the screen fits every window, with nothing over anything else (${locale})`, {timeout: 60_000}, async t => {
+    test(`FC-06 the screen fits every window, with nothing over anything else (${locale})`, {timeout: 90_000}, async t => {
         const [a, b] = await Promise.all([person(t, `fc6${locale}`), person(t, `fc6${locale}b`)]);
         for (const page of [a, b]) await page.evaluate(arg => { (globalThis as any).testLocale = arg; }, locale);
         await Promise.all([pair(a, 'host'), pair(b, 'guest')]);

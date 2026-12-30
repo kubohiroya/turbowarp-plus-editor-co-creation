@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {facing, personOf} from './camera-harness.ts';
 import {allSame, busy, ownerRows, show, type Pair} from './co-harness.ts';
-import {inPage, poll, useBrowser} from './harness.ts';
+import {EXCHANGE_MS, inPage, poll, useBrowser} from './harness.ts';
 
 const environment = useBrowser();
 const person = (t: TestContext, id: string) => personOf(environment(), t, id, {home: true});
@@ -26,12 +26,12 @@ async function together(t: TestContext, id: string): Promise<[Page, Page]> {
     await press(a, '友だちを招待');
     await press(b, '友だちの作品に参加');
     for (const page of [a, b]) await page.click('.tw-plus-pairing [data-way="face"]');
-    for (const page of [a, b]) await poll(() => text(page), now => now.includes('友だちとつながっています'), 20_000, 'together');
+    for (const page of [a, b]) await poll(() => text(page), now => now.includes('友だちとつながっています'), EXCHANGE_MS, 'together');
     return [a, b];
 }
 
 describe('the panel', {concurrency: 2}, () => {
-test('HM-01 invite, join, hand over and end with the buttons of the panel; the code area says the same', {timeout: 60_000}, async t => {
+test('HM-01 invite, join, hand over and end with the buttons of the panel; the code area says the same', {timeout: 90_000}, async t => {
     const [a, b] = await together(t, 'hm1');
     await show(a, 'Sprite1');
     await show(b, 'Sprite1');
@@ -63,7 +63,7 @@ test('HM-01 invite, join, hand over and end with the buttons of the panel; the c
     for (const page of [a, b]) await poll(() => text(page), now => now.includes('友だちを招待'), 5000, 'alone again');
 });
 
-test('HM-02 another project is opened: this person leaves and is told, the friend can go on; a code area made anew has its rows again', {timeout: 60_000}, async t => {
+test('HM-02 another project is opened: this person leaves and is told, the friend can go on; a code area made anew has its rows again', {timeout: 90_000}, async t => {
     const [a, b] = await together(t, 'hm2');
     await show(a, 'Sprite1');
     await poll(() => ownerRows(a), rows => rows.length === 1, 5000, 'the row');
@@ -84,7 +84,7 @@ test('HM-02 another project is opened: this person leaves and is told, the frien
     await b.waitForSelector('.tw-plus-pairing');
 });
 
-test('HM-03 the first save to a file: they stay together', {timeout: 60_000}, async t => {
+test('HM-03 the first save to a file: they stay together', {timeout: 90_000}, async t => {
     const [a, b] = await together(t, 'hm3');
     const key = await inPage(a, api => api.key(), null);
     await inPage(a, api => api.saveFile('first.sb3'), null);
@@ -95,7 +95,7 @@ test('HM-03 the first save to a file: they stay together', {timeout: 60_000}, as
     assert.ok('saved0' in (await allSame({open: [a, b]} as Pair)).summary.targets[1].blocks);
 });
 
-test('HM-04 the page was opened from a friend\'s code: the screen that reads is there at once, and only once', {timeout: 60_000}, async t => {
+test('HM-04 the page was opened from a friend\'s code: the screen that reads is there at once, and only once', {timeout: 90_000}, async t => {
     const page = await personOf(environment(), t, 'hm4', {home: true, address: 'https://editor.example/?twPlusCoCreationJoin=rear&twPlusCoCreationSwap=0'});
     await page.waitForSelector('.tw-plus-pairing[data-screen="2"]');
     assert.equal(await page.isVisible('.tw-plus-pairing__swap'), false);

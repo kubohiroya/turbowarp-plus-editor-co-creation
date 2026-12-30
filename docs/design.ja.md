@@ -135,7 +135,7 @@
 | OW | 担当の受け渡し | `test/browser/owners.test.ts` |
 | HM | パネルのボタンでの一通り、別の作品を開いたとき、初めての保存、参加用のコードから開いたとき | `test/browser/home.test.ts` |
 
-ブラウザーの試験は、同じ機械のヘッドレスの Chromium で行う。カメラは、相手の画面のコードを映す模擬で代える。scratch-vm・scratch-blocks・workspace-hub は本物を使う。
+符号の読み合いと作品の受け渡しにかかる時間は機械しだいなので、待つ上限は `EXCHANGE_MS` の一つで余裕を持って決める。ブラウザーの試験は、同じ機械のヘッドレスの Chromium で行う。カメラは、相手の画面のコードを映す模擬で代える。scratch-vm・scratch-blocks・workspace-hub は本物を使う。
 
 ## 7. 公開と切り戻し
 

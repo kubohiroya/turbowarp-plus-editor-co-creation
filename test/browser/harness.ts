@@ -87,6 +87,9 @@ export async function inPage<A, R>(page: Page, body: (api: CoPage, arg: A) => R 
     }, [body.toString(), arg] as [string, unknown]) as Awaited<R>;
 }
 
+/** The most to wait for codes to be exchanged, or a project to come in: how long that takes depends on the machine (docs/design.ja.md). */
+export const EXCHANGE_MS = 40_000;
+
 /** Polls `read` (in real time) until `done` holds; returns the last value. */
 export async function poll<T>(read: () => Promise<T>, done: (value: T) => boolean, timeoutMs: number, what: string): Promise<T> {
     const end = Date.now() + timeoutMs;

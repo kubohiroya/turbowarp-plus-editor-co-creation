@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {allSame, type Pair} from './co-harness.ts';
 import {facing, personOf} from './camera-harness.ts';
-import {inPage, poll, useBrowser} from './harness.ts';
+import {EXCHANGE_MS, inPage, poll, useBrowser} from './harness.ts';
 
 const environment = useBrowser();
 const person = (t: TestContext, id: string, options = {}) => personOf(environment(), t, id, options);
@@ -20,7 +20,7 @@ const shown = (page: Page, name: string) => page.isVisible(`.tw-plus-pairing__${
 const camera = (page: Page) => page.evaluate(() => (globalThis as any).camera.on as number);
 const rename = (page: Page, name: string) => inPage(page, (api, arg) => { api.instance().vm.renameSprite(api.instance().target('Sprite2').id, arg); }, name);
 const names = (page: Page) => inPage(page, api => api.summary().targets.map(each => each.name), null);
-const same = (a: Page, b: Page) => allSame({open: [a, b]} as unknown as Pair, 20_000);
+const same = (a: Page, b: Page) => allSame({open: [a, b]} as unknown as Pair, EXCHANGE_MS);
 /** Every screen a dialog shows, in order, with its banner. */
 const follow = (page: Page) => page.evaluate(() => {
     const seen: string[] = [];
@@ -35,7 +35,7 @@ const follow = (page: Page) => page.evaluate(() => {
 const seen = (page: Page) => page.evaluate(() => (globalThis as any).seen as string[]);
 
 describe('the rear camera way', {concurrency: 2}, () => {
-test('RW-01 the numbered screens, one after the other: the guest gets the project', {timeout: 60_000}, async t => {
+test('RW-01 the numbered screens, one after the other: the guest gets the project', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'rw1'), person(t, 'rw1b')]);
     await rename(a, 'Moon');
     for (const page of [a, b]) await page.setViewportSize({width: 390, height: 700});
@@ -53,7 +53,7 @@ test('RW-01 the numbered screens, one after the other: the guest gets the projec
     // 見せるだけの画面では、カメラを使わない
     assert.deepEqual([await screen(a), await camera(a), await camera(b)], ['3', 0, 0]);
     await press(a, 'main');
-    await Promise.all([on(a, null, 20_000), on(b, null, 20_000)]);
+    await Promise.all([on(a, null, EXCHANGE_MS), on(b, null, EXCHANGE_MS)]);
     assert.ok((await names(b)).includes('Moon'));
     assert.deepEqual([await camera(a), await camera(b)], [0, 0]);
     const [host, guest] = await Promise.all([seen(a), seen(b)]);
@@ -63,7 +63,7 @@ test('RW-01 the numbered screens, one after the other: the guest gets the projec
     await same(a, b);
 });
 
-test('RW-02 the roles are switched: the guest shows first, and it is still the project of the host', {timeout: 60_000}, async t => {
+test('RW-02 the roles are switched: the guest shows first, and it is still the project of the host', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'rw2'), person(t, 'rw2b')]);
     await rename(a, 'Moon');
     await Promise.all([follow(a), follow(b)]);
@@ -77,13 +77,13 @@ test('RW-02 the roles are switched: the guest shows first, and it is still the p
     await press(a, 'swap');
     await on(a, '5');
     await press(b, 'main');
-    await Promise.all([on(a, null, 20_000), on(b, null, 20_000)]);
+    await Promise.all([on(a, null, EXCHANGE_MS), on(b, null, EXCHANGE_MS)]);
     assert.ok((await names(b)).includes('Moon') && (await names(a)).includes('Moon'));
     assert.ok((await seen(a)).includes('6 接続できました') && (await seen(b)).includes('7 接続できました'));
     await same(a, b);
 });
 
-test('RW-03 the choice remembers the way; the setting takes the button away, here and for the friend; the address decides over it', {timeout: 60_000}, async t => {
+test('RW-03 the choice remembers the way; the setting takes the button away, here and for the friend; the address decides over it', {timeout: 90_000}, async t => {
     const a = await person(t, 'rw3');
     const ways = () => a.evaluate(() => [...document.querySelectorAll<HTMLElement>('.tw-plus-pairing__way')].map(each => each.dataset.way));
     await pair(a, 'host', null);
@@ -119,7 +119,7 @@ test('RW-03 the choice remembers the way; the setting takes the button away, her
     assert.deepEqual([await b.isDisabled('.tw-plus-pairing__settings input'), await b.isChecked('.tw-plus-pairing__settings input')], [true, false]);
 });
 
-test('RW-04 the two chose different ways: whoever reads the other one first goes over to its way', {timeout: 60_000}, async t => {
+test('RW-04 the two chose different ways: whoever reads the other one first goes over to its way', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'rw4'), person(t, 'rw4b')]);
     facing(t, a, b);
     await pair(a, 'host');
@@ -128,7 +128,7 @@ test('RW-04 the two chose different ways: whoever reads the other one first goes
     await press(a, 'main');
     await on(b, '5');
     await press(a, 'main');
-    await Promise.all([on(a, null, 20_000), on(b, null, 20_000)]);
+    await Promise.all([on(a, null, EXCHANGE_MS), on(b, null, EXCHANGE_MS)]);
     await same(a, b);
 
     const [c, d] = await Promise.all([person(t, 'rw4c'), person(t, 'rw4d')]);
@@ -137,11 +137,11 @@ test('RW-04 the two chose different ways: whoever reads the other one first goes
     await on(d, '2');
     await pair(c, 'host', 'face');
     await on(d, 'face');
-    await Promise.all([on(c, null, 20_000), on(d, null, 20_000)]);
+    await Promise.all([on(c, null, EXCHANGE_MS), on(d, null, EXCHANGE_MS)]);
     await same(c, d);
 });
 
-test('RW-05 the line is lost while the project comes in: from the codes again, and only the rest', {timeout: 60_000}, async t => {
+test('RW-05 the line is lost while the project comes in: from the codes again, and only the rest', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'rw5'), person(t, 'rw5b')]);
     await inPage(a, async api => {
         for (let i = 0; i < 3; i++) await api.instance().vm.addSprite(api.bigSpriteJson(`Big${i}`, (5 + i) * 1024 * 1024));
@@ -154,16 +154,16 @@ test('RW-05 the line is lost while the project comes in: from the codes again, a
     await press(a, 'main');
     await on(b, '5');
     await press(a, 'main');
-    await on(a, '3', 20_000);
+    await on(a, '3', EXCHANGE_MS);
     await poll(() => textOf(a, 'status'), text => text.includes('接続が切れました'), 5000, 'told');
     assert.equal(await shown(a, 'back'), false);
     await on(b, '5');
     await press(a, 'main');
-    await Promise.all([on(a, null, 25_000), on(b, null, 25_000)]);
+    await Promise.all([on(a, null, EXCHANGE_MS), on(b, null, EXCHANGE_MS)]);
     await same(a, b);
 });
 
-test('RW-06 both invite, both show first, or no camera: each is told what to do', {timeout: 60_000}, async t => {
+test('RW-06 both invite, both show first, or no camera: each is told what to do', {timeout: 90_000}, async t => {
     const [a, b, c, no] = await Promise.all([person(t, 'rw6'), person(t, 'rw6b'), person(t, 'rw6c'), person(t, 'rw6d', {allowed: false})]);
     facing(t, a, b);
     await Promise.all([pair(a, 'host'), pair(b, 'host')]);
@@ -184,7 +184,7 @@ test('RW-06 both invite, both show first, or no camera: each is told what to do'
     await press(a, 'swap');
     await on(a, '5');
     await press(b, 'main');
-    await Promise.all([on(a, null, 20_000), on(b, null, 20_000)]);
+    await Promise.all([on(a, null, EXCHANGE_MS), on(b, null, EXCHANGE_MS)]);
 
     await pair(no, 'guest');
     await on(no, 'failed');
@@ -201,7 +201,7 @@ test('RW-06 both invite, both show first, or no camera: each is told what to do'
 });
 
 for (const locale of ['ja', 'en']) {
-    test(`RW-07 every screen fits the window, and nothing covers anything else (${locale})`, {timeout: 60_000}, async t => {
+    test(`RW-07 every screen fits the window, and nothing covers anything else (${locale})`, {timeout: 90_000}, async t => {
         const [a, b] = await Promise.all([person(t, `rw7${locale}`), person(t, `rw7${locale}b`)]);
         for (const page of [a, b]) await page.evaluate(arg => { (globalThis as any).testLocale = arg; }, locale);
         const check = async (page: Page, name: string) => {

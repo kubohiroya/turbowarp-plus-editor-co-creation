@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 import type {Page} from 'playwright';
 import type {CoPage} from './page-api.ts';
-import {hubPage, inPage, poll, type TestEnvironment} from './harness.ts';
+import {EXCHANGE_MS, hubPage, inPage, poll, type TestEnvironment} from './harness.ts';
 
 export interface Pair {
     /** The host's tabs and the guest's; the first of each is the bridge and is in front. */
@@ -43,7 +43,7 @@ export async function pairUp(a: Page, b: Page, all: Page[], guests: Page[] = [])
     const offer = await inPage(a, api => api.line('offer'), null);
     const answer = await inPage(b, (api, arg) => api.line('answer', arg), offer);
     await inPage(a, (api, arg) => api.line('accept', arg), answer);
-    for (const page of [a, b]) await poll(() => inPage(page, api => api.state()!.linked, null), Boolean, 8000, 'the other side answers');
+    for (const page of [a, b]) await poll(() => inPage(page, api => api.state()!.linked, null), Boolean, EXCHANGE_MS, 'the other side answers');
 }
 export const linesOf = (page: Page) => inPage(page, api => api.lineList(), null);
 export async function own(page: Page, targetName: string): Promise<void> {

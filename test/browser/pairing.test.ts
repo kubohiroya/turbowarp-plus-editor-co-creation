@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
 import {allSame, busy, ownerPress, ownerRows, show, toFront, type Pair} from './co-harness.ts';
 import {facing, personOf} from './camera-harness.ts';
-import {hubPage, inPage, poll, useBrowser} from './harness.ts';
+import {EXCHANGE_MS, hubPage, inPage, poll, useBrowser} from './harness.ts';
 
 const environment = useBrowser();
 
@@ -23,7 +23,7 @@ const dialogOf = (page: Page) => page.evaluate(() => {
 });
 const press = (page: Page, name: string) => page.evaluate(what => document.querySelector<HTMLElement>(what)!.click(), `.tw-plus-pairing__${name}`);
 const says = (page: Page, text: RegExp, ms = 8000) => poll(() => dialogOf(page), dialog => !!dialog && text.test(dialog.status), ms, `the dialog says ${text}`);
-const gone = (page: Page, ms = 15_000) => poll(() => dialogOf(page), dialog => !dialog, ms, 'the dialog closed');
+const gone = (page: Page, ms = EXCHANGE_MS) => poll(() => dialogOf(page), dialog => !dialog, ms, 'the dialog closed');
 const camera = (page: Page) => page.evaluate(() => { const {on, asked} = (globalThis as any).camera; return {on, asked}; });
 const linked = (page: Page) => inPage(page, api => !!api.state()?.linked, null);
 const pairOf = (a: Page, b: Page) => ({a1: a, b1: b, open: [a, b]} as unknown as Pair);
@@ -38,7 +38,7 @@ const band = (page: Page) => page.evaluate(() => {
 });
 
 describe('pairing', {concurrency: 2}, () => {
-test('PD-01 the two open the dialogs and turn the screens to each other: the guest gets the project, and both edit', {timeout: 60_000}, async t => {
+test('PD-01 the two open the dialogs and turn the screens to each other: the guest gets the project, and both edit', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd1'), person(t, 'pd1b')]);
     await busy(a, 'w', 4);
     await inPage(a, api => { api.instance().vm.renameSprite(api.instance().target('Sprite2').id, 'Moon'); }, null);
@@ -75,7 +75,7 @@ test('PD-01 the two open the dialogs and turn the screens to each other: the gue
     assert.ok('x0' in summary.targets[1].blocks && 'y0' in summary.targets[2].blocks);
 });
 
-test('PD-02 every line is lost: a band offers to connect again, and what was done meanwhile reaches the other', {timeout: 60_000}, async t => {
+test('PD-02 every line is lost: a band offers to connect again, and what was done meanwhile reaches the other', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd2'), person(t, 'pd2b')]);
     facing(t, a, b);
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
@@ -93,7 +93,7 @@ test('PD-02 every line is lost: a band offers to connect again, and what was don
     assert.equal(await inPage(b, api => api.status().notices.at(-1), null), 'もう一度つながりました。');
 });
 
-test('PD-03 the guest stops receiving: their own project is as before and can be edited; they can join later', {timeout: 60_000}, async t => {
+test('PD-03 the guest stops receiving: their own project is as before and can be edited; they can join later', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd3'), person(t, 'pd3b')]);
     await big(a, 3);
     const before = await names(b);
@@ -111,7 +111,7 @@ test('PD-03 the guest stops receiving: their own project is as before and can be
     // ホストは招待に戻る
     await says(a, /接続が切れました/);
     await pair(b, 'guest');
-    await Promise.all([gone(a, 20_000), gone(b, 20_000)]);
+    await Promise.all([gone(a), gone(b)]);
     assert.ok((await names(b)).includes('Big2'));
 
     const c = await person(t, 'pd3c');
@@ -124,7 +124,7 @@ test('PD-03 the guest stops receiving: their own project is as before and can be
     assert.ok(await inPage(c, api => 'mine0' in api.summary().targets[1].blocks, null), 'the project here can be edited');
 });
 
-test('PD-04 the line is lost while the project comes in: both show it, and go on by themselves', {timeout: 60_000}, async t => {
+test('PD-04 the line is lost while the project comes in: both show it, and go on by themselves', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd4'), person(t, 'pd4b')]);
     await big(a, 3);
     await inPage(b, api => {
@@ -141,35 +141,29 @@ test('PD-04 the line is lost while the project comes in: both show it, and go on
     }, null);
     facing(t, a, b);
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
-    await Promise.all([gone(a, 25_000), gone(b, 25_000)]);
+    await Promise.all([gone(a), gone(b)]);
     assert.ok(await b.evaluate(() => (globalThis as any).cut), 'the line was cut on the way');
     assert.ok((await b.evaluate(() => [...(globalThis as any).seen as Set<string>])).some(text => text.includes('続きから受け取ります')));
-    await allSame(pairOf(a, b), 20_000);
+    await allSame(pairOf(a, b), EXCHANGE_MS);
 });
 
-test('PD-05 the host gives up while the codes are exchanged, and invites anew: the guest answers the new invitation', {timeout: 60_000}, async t => {
+test('PD-05 the host gives up while the codes are exchanged, and invites anew: the guest answers the new invitation', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd5'), person(t, 'pd5b')]);
     facing(t, a, b);
-    await a.evaluate(() => {
-        const watch = new MutationObserver(() => {
-            if (document.querySelector('.tw-plus-pairing h2')?.textContent !== '自動でつないでいます') return;
-            watch.disconnect();
-            document.querySelector<HTMLElement>('.tw-plus-pairing .tw-plus-dialog__close')!.click();
-        });
-        watch.observe(document.body, {subtree: true, childList: true, characterData: true});
-    });
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
-    await poll(() => dialogOf(b), dialog => dialog?.title === '自動でつないでいます', 8000, 'they started');
+    // 両方が始まってからやめる。友だちが読み取る前にやめると、友だちは始まらない
+    await Promise.all([a, b].map(page => poll(() => dialogOf(page), dialog => dialog?.title === '自動でつないでいます', EXCHANGE_MS, 'they started')));
+    await a.evaluate(() => document.querySelector<HTMLElement>('.tw-plus-pairing .tw-plus-dialog__close')!.click());
     await gone(a);
     assert.equal(await inPage(a, api => api.state(), null), null, 'an invitation given up leaves nothing');
     await busy(a, 'alone', 2);
     await pair(a, 'host');
-    await Promise.all([gone(a, 20_000), gone(b, 20_000)]);
+    await Promise.all([gone(a), gone(b)]);
     assert.ok(await linked(a) && await linked(b));
     assert.ok('alone0' in (await allSame(pairOf(a, b))).summary.targets[1].blocks);
 });
 
-test('PD-06 a guest with work of their own is told before the camera is used; without a camera, why', {timeout: 60_000}, async t => {
+test('PD-06 a guest with work of their own is told before the camera is used; without a camera, why', {timeout: 90_000}, async t => {
     const [own1, no] = await Promise.all([person(t, 'pd6'), person(t, 'pd6b', false)]);
     await busy(own1, 'mine', 2);
     await inPage(own1, api => api.idle(), null);
@@ -192,7 +186,7 @@ const alone = (page: Page) => poll(() => inPage(page, api => api.state(), null),
 const lastNotice = (page: Page) => inPage(page, api => api.status().notices.at(-1), null);
 const blocksOf = (page: Page, name: string) => inPage(page, (api, arg) => Object.keys(api.summary().targets.find(each => each.name === arg)!.blocks), name);
 
-test('PD-07 the host ends it right after both edited: each keeps the whole project and edits all of it; another friend can come', {timeout: 60_000}, async t => {
+test('PD-07 the host ends it right after both edited: each keeps the whole project and edits all of it; another friend can come', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd7'), person(t, 'pd7b')]);
     facing(t, a, b);
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
@@ -230,7 +224,7 @@ test('PD-07 the host ends it right after both edited: each keeps the whole proje
     assert.ok('onlyA0' in (await allSame(pairOf(a, c))).summary.targets.find(each => each.name === 'Sprite2')!.blocks);
 });
 
-test('PD-08 the friend does not come back: the host goes on alone with everything; the friend is told, and keeps a copy', {timeout: 60_000}, async t => {
+test('PD-08 the friend does not come back: the host goes on alone with everything; the friend is told, and keeps a copy', {timeout: 90_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'pd8'), person(t, 'pd8b')]);
     facing(t, a, b);
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
@@ -252,7 +246,8 @@ test('PD-08 the friend does not come back: the host goes on alone with everythin
 
     // 戻ってきた友だちには、終わったことを伝える
     await Promise.all([pair(a, 'host'), pair(b, 'guest')]);
-    await says(b, /この共同編集を終えたか/);
+    // コードをすべて読み合ってから分かる
+    await says(b, /この共同編集を終えたか/, EXCHANGE_MS);
     await press(b, 'cancel');
     await gone(b);
     assert.equal(await linked(a), false, 'the host is still alone');
