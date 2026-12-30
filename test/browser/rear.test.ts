@@ -243,4 +243,49 @@ for (const locale of ['ja', 'en']) {
         await check(b, '5');
     });
 }
+
+// Plus Editor のページは、1024px より狭くならない
+for (const [name, width, height] of [['a phone', 390, 664], ['a phone on its side', 750, 340], ['a tablet', 810, 1080]] as const) {
+    test(`RW-08 ${name} shows a part of the wide page: the screens are on that part`, {timeout: 40_000}, async t => {
+        const page = await person(t, `rw8-${width}`, {device: {viewport: {width, height}, deviceScaleFactor: 1, isMobile: true, hasTouch: true}});
+        await page.evaluate(() => {
+            const meta = document.createElement('meta');
+            meta.name = 'viewport';
+            meta.content = 'width=device-width,initial-scale=1';
+            document.head.append(meta);
+            const wide = document.createElement('div');
+            wide.style.cssText = 'width:1024px;height:10px';
+            document.body.append(wide);
+        });
+        await poll(() => page.evaluate(() => innerWidth), now => now >= 1024, 5000, 'the page is wider than the screen');
+        const fits = () => page.evaluate(() => {
+            const box = document.querySelector('.tw-plus-pairing')!.getBoundingClientRect(), seen = visualViewport!;
+            return [box.left - seen.offsetLeft, box.top - seen.offsetTop, box.width - seen.width, box.height - seen.height].map(Math.round);
+        });
+        const isSeen = (what: string) => poll(fits, off => off.every(each => Math.abs(each) <= 1), 5000, what);
+        // 指は、見えている範囲の左上から数えた所に触れる
+        const tap = async (what: string) => {
+            const [x, y] = await page.evaluate(selector => {
+                const box = document.querySelector(selector)!.getBoundingClientRect(), seen = visualViewport!;
+                return [box.left + box.width / 2 - seen.offsetLeft, box.top + box.height / 2 - seen.offsetTop];
+            }, what);
+            await page.touchscreen.tap(x, y);
+        };
+        await pair(page, 'guest', null);
+        await on(page, 'ways');
+        await isSeen('the choice');
+        await tap('[data-way="rear"]');
+        await on(page, '2');
+        await isSeen('screen 2');
+        await tap('.tw-plus-pairing__swap');
+        await on(page, '3');
+        await isSeen('screen 3');
+        assert.ok(await page.evaluate(() => {
+            const box = document.querySelector('.tw-plus-pairing__main')!.getBoundingClientRect(), seen = visualViewport!;
+            return box.left >= seen.offsetLeft && box.right <= seen.offsetLeft + seen.width;
+        }), 'the main button is seen');
+        await page.keyboard.press('Escape');
+        await on(page, null);
+    });
+}
 });

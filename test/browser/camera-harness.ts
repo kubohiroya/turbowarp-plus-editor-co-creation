@@ -3,7 +3,7 @@
 // 偽のカメラ：相手の画面のコードを、少し傾け、縮め、ざらつかせて映す（docs/design.ja.md）。
 
 import type {TestContext} from 'node:test';
-import type {Page} from 'playwright';
+import type {BrowserContextOptions, Page} from 'playwright';
 import {toFront} from './co-harness.ts';
 import {hubPage, inPage, type TestEnvironment} from './harness.ts';
 
@@ -57,8 +57,8 @@ function fakeCamera(allowed: boolean): void {
     };
 }
 /** One person's tab, with the package attached (`attach`) or its panel (`home`). */
-export async function personOf(environment: TestEnvironment, t: TestContext, id: string, {allowed = true, home = false, address = 'https://editor.example/?twPlusCoCreationAutoStart=1'} = {}): Promise<Page> {
-    const context = await environment.newContext(t);
+export async function personOf(environment: TestEnvironment, t: TestContext, id: string, {allowed = true, home = false, address = 'https://editor.example/?twPlusCoCreationAutoStart=1', device}: {allowed?: boolean; home?: boolean; address?: string; device?: BrowserContextOptions} = {}): Promise<Page> {
+    const context = await environment.newContext(t, device);
     await context.addInitScript(fakeCamera, allowed);
     const page = await hubPage(environment, context, id);
     await toFront(page);

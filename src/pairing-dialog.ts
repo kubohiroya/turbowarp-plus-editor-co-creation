@@ -13,6 +13,7 @@ import {openCamera, type CameraChoice, type CameraReader, type DecodeCodes} from
 import {Chime, connectedNotes, readingNotes} from './chime.ts';
 import {createFaceView} from './face-view.ts';
 import {drawProgress, flash, vibrate} from './feedback.ts';
+import {keepInView} from './keep-in-view.ts';
 import {pairingWords} from './messages-pairing.ts';
 import {stepWords, type Step} from './messages-steps.ts';
 import {PAIRING_STYLE} from './pairing-style.ts';
@@ -344,6 +345,7 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
         off();
         window.clearInterval(turning);
         resized.disconnect();
+        kept.dispose();
         face.dispose();
         stayAwake(false);
         closeEye();
@@ -559,6 +561,7 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
     });
     render();
     frame.showModal();
+    const kept = keepInView(frame.dialog);
     frame.dialog.addEventListener('pointerup', () => { chime.unlock(); }, {capture: true});
     // 選ばずに始めるのは、相手の QR コードから開いたときと、つなぎ直すとき
     const straight = options.way ?? (again ? settings.way() : null);

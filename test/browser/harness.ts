@@ -8,7 +8,7 @@ import {createReadStream, existsSync, statSync} from 'node:fs';
 import {createServer, type Server} from 'node:http';
 import {extname, normalize} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {chromium, type Browser, type BrowserContext, type Page} from 'playwright';
+import {chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page} from 'playwright';
 import type {CoPage} from './page-api.ts';
 
 
@@ -26,7 +26,7 @@ function fileOf(path: string): string | undefined {
 export interface TestEnvironment {
     base: string;
     browser: Browser;
-    newContext(t: TestContext): Promise<BrowserContext>;
+    newContext(t: TestContext, options?: BrowserContextOptions): Promise<BrowserContext>;
     tab(browserContext: BrowserContext): Promise<Page>;
 }
 
@@ -52,8 +52,8 @@ export function useBrowser(): () => TestEnvironment {
         const browser = await chromium.launch();
         environment = {
             base, browser,
-            async newContext(t) {
-                const created = await browser.newContext();
+            async newContext(t, options) {
+                const created = await browser.newContext(options);
                 t.after(() => created.close());
                 return created;
             },
