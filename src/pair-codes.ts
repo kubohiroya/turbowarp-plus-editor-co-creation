@@ -24,10 +24,14 @@ export interface CodeRead {
     readonly sequenceIndex: number;
     readonly sequenceSize: number;
     readonly sequenceId: string;
+    /** Where it is in the picture, when the reader tells. */
+    readonly position?: Record<'topLeft' | 'topRight' | 'bottomRight' | 'bottomLeft', {x: number; y: number}>;
 }
 
 const FORMAT = 'twco2';
 const MAX_VERSION = 15;
+/** Front cameras see less sharply, and from further away. */
+export const FACE_VERSION = 10;
 
 /** Tells a damaged or mixed message, not a forged one. */
 function checkOf(text: string): string {
@@ -36,8 +40,15 @@ function checkOf(text: string): string {
     return (hash >>> 0).toString(36);
 }
 
-export function makeCodes({kind, side, id, to, data}: PairMessage): StructuredAppendSymbol[] {
-    return createStructuredAppend([FORMAT, kind, side, id, to || '-', checkOf(data), data].join(' '), {level: 'M', maxVersion: MAX_VERSION});
+export function makeCodes({kind, side, id, to, data}: PairMessage, maxVersion = MAX_VERSION): StructuredAppendSymbol[] {
+    return createStructuredAppend([FORMAT, kind, side, id, to || '-', checkOf(data), data].join(' '), {level: 'M', maxVersion});
+}
+/** Whose message a code belongs to, from its first code; null when it does not tell. */
+export function headOf({bytes, sequenceIndex}: CodeRead): Omit<PairMessage, 'data'> | null {
+    if (sequenceIndex > 0) return null;
+    const [format, kind, side, id, to] = new TextDecoder().decode(bytes.subarray(0, 80)).split(' ');
+    if (format !== FORMAT || (kind !== 'offer' && kind !== 'answer') || (side !== 'host' && side !== 'guest') || !id || !to) return null;
+    return {kind, side, id, to: to === '-' ? '' : to};
 }
 function parse(text: string): PairMessage | null {
     const found = /^(\S+) (offer|answer) (host|guest) (\S+) (\S+) (\S+) ([^]+)$/.exec(text);

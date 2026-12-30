@@ -119,17 +119,26 @@ test('RW-03 the choice remembers the way; the setting takes the button away, her
     assert.deepEqual([await b.isDisabled('.tw-plus-pairing__settings input'), await b.isChecked('.tw-plus-pairing__settings input')], [true, false]);
 });
 
-test('RW-04 the two chose different ways: they connect all the same', {timeout: 60_000}, async t => {
+test('RW-04 the two chose different ways: whoever reads the other one first goes over to its way', {timeout: 60_000}, async t => {
     const [a, b] = await Promise.all([person(t, 'rw4'), person(t, 'rw4b')]);
     facing(t, a, b);
     await pair(a, 'host');
     await pair(b, 'guest', 'face');
+    await on(b, 'face');
     await press(a, 'main');
-    await poll(() => a.isEnabled('.tw-plus-pairing__main'), Boolean, 5000, 'the code is there');
-    await poll(() => textOf(b, 'status'), text => /相手/.test(text) && !/読み取っています/.test(text), 8000, 'the guest has read it');
+    await on(b, '5');
     await press(a, 'main');
     await Promise.all([on(a, null, 20_000), on(b, null, 20_000)]);
     await same(a, b);
+
+    const [c, d] = await Promise.all([person(t, 'rw4c'), person(t, 'rw4d')]);
+    facing(t, c, d);
+    await pair(d, 'guest');
+    await on(d, '2');
+    await pair(c, 'host', 'face');
+    await on(d, 'face');
+    await Promise.all([on(c, null, 20_000), on(d, null, 20_000)]);
+    await same(c, d);
 });
 
 test('RW-05 the line is lost while the project comes in: from the codes again, and only the rest', {timeout: 60_000}, async t => {

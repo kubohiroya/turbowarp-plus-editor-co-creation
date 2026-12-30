@@ -17,11 +17,35 @@ export interface SceneWords {
     label(you: string, other: string): string;
     caption(name: string, action: string): string;
 }
+export interface FaceWords {
+    align: string;
+    alignLost: string;
+    exchanging: string;
+    iSee: string;
+    theySee: string;
+    connectNow: string;
+    pressSpace: string;
+    codeSize: string;
+    smaller: string;
+    larger: string;
+    alignHelp: string;
+    lostHelp: string;
+    tooSmall: string;
+    turnToOther: string;
+    startsIn(seconds: number): string;
+    /** The same when they do not start by themselves. */
+    canStart: string;
+    aboutToStart: string;
+    keepStill: string;
+}
 export interface StepWords {
+    face: FaceWords;
     title: Record<Step, string>;
     way: Record<'rear' | 'face', {name: string; suits: string}>;
     settings: string;
     swapSetting: string;
+    /** The setting is a number between these two. */
+    autoStart: [string, string];
     fixed: string;
     swap: string;
     opens(step: Step): string;
@@ -53,6 +77,26 @@ export interface StepWords {
 
 const WORDS: Record<'ja' | 'en', StepWords> = {
     ja: {
+        face: {
+            align: '位置を合わせる',
+            alignLost: '位置がずれました',
+            exchanging: '自動でつないでいます',
+            iSee: '相手のQRコードを読めた',
+            theySee: '相手がこちらを読めた',
+            connectNow: '接続を開始',
+            pressSpace: '（スペースを押す）',
+            codeSize: 'QRコードの大きさ',
+            smaller: '小さく',
+            larger: '大きく',
+            alignHelp: '2台を向かい合わせ、相手のQRコードが点線の枠に入るようにしてください。合わないときは、相手の画面のQRコードを、指で動かすか小さくします。',
+            lostHelp: '相手のQRコードが見えなくなりました。向かい合わせに戻すと、続きから始めます。',
+            tooSmall: '相手のQRコードが小さく映っています。2台を近づけるか、相手の画面の「＋」で大きくしてください。',
+            turnToOther: 'こちらは相手を読めました。この画面が相手のカメラに映るように、向きを合わせてください。',
+            startsIn: seconds => `互いに読めています。「接続を開始」か、相手の画面の青いボタンを押してください。押さなくても、あと${seconds}秒で始まります。`,
+            canStart: '互いに読めています。「接続を開始」か、相手の画面の青いボタンを押してください。',
+            aboutToStart: '始めます。そのまま動かさないでください。',
+            keepStill: 'そのまま動かさずにお待ちください。'
+        },
         title: {
             1: '画面①：相手にページを開いてもらう', 2: '画面②：QRコード(A)を撮影', 3: '画面③：QRコード(A)を見せる', 4: '画面④：QRコード(B)を撮影',
             5: '画面⑤：QRコード(B)を見せる', 6: '画面⑥：作品を送る', 7: '画面⑦：作品を受け取る'
@@ -63,6 +107,7 @@ const WORDS: Record<'ja' | 'en', StepWords> = {
         },
         settings: '設定',
         swapSetting: '「役割を交代」ボタンを出す（QRコードを見せる順番だけが入れ替わります）',
+        autoStart: ['向かい合わせモードで、互いに読めたら', '秒後に自動で始める'],
         fixed: 'このページのアドレスで決められているので、ここでは変えられません。',
         swap: '役割を交代',
         opens: step => `（画面${NUMBERS[step - 1]}を開く）`,
@@ -102,6 +147,26 @@ const WORDS: Record<'ja' | 'en', StepWords> = {
         }
     },
     en: {
+        face: {
+            align: 'Line up the devices',
+            alignLost: 'The devices moved',
+            exchanging: 'Connecting by itself',
+            iSee: 'I can read the other',
+            theySee: 'The other can read me',
+            connectNow: 'Connect',
+            pressSpace: ' (press Space)',
+            codeSize: 'Size of the QR code',
+            smaller: 'Smaller',
+            larger: 'Larger',
+            alignHelp: 'Turn the devices so that the other QR code fits the dotted frame. If not, move or shrink the code on the other screen.',
+            lostHelp: 'The other QR code is out of sight. Turn the devices back to each other to go on from here.',
+            tooSmall: 'The other QR code looks small. Move the devices closer, or press “＋” on the other one.',
+            turnToOther: 'This device can read the other. Turn it so that the other camera sees this screen.',
+            startsIn: seconds => `The devices can read each other. Press “Connect”, or the blue button on the other one, or wait: it starts in ${seconds} s.`,
+            canStart: 'The devices can read each other. Press “Connect”, or the blue button on the other one.',
+            aboutToStart: 'Starting. Please keep the devices still.',
+            keepStill: 'Please keep the devices still.'
+        },
         title: {
             1: 'Screen ①: Open the page on the other device', 2: 'Screen ②: Scan QR code (A)', 3: 'Screen ③: Show QR code (A)', 4: 'Screen ④: Scan QR code (B)',
             5: 'Screen ⑤: Show QR code (B)', 6: 'Screen ⑥: Send the project', 7: 'Screen ⑦: Receive the project'
@@ -112,6 +177,7 @@ const WORDS: Record<'ja' | 'en', StepWords> = {
         },
         settings: 'Settings',
         swapSetting: 'Offer the “Switch roles” button (it only turns round who shows the QR code first)',
+        autoStart: ['In face-to-face mode, start by itself', 'seconds after the devices see each other'],
         fixed: 'The address of this page decides this, so it cannot be changed here.',
         swap: 'Switch roles',
         opens: step => ` (opens screen ${NUMBERS[step - 1]})`,

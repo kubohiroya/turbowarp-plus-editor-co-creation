@@ -5,21 +5,22 @@
 // - つなぎ方を選ぶ。2回目からは、前に使ったつなぎ方を先に出す。つなぎ直すときは、選ばずに始める。
 // - 背面カメラ併用モード：番号の付いた画面で、1つのことだけをする。見せる・読むを交互に行う。
 //     ① 相手にページを開いてもらう　② (A) を読む　③ (A) を見せる　④ (B) を読む　⑤ (B) を見せる　⑥ 送る　⑦ 受け取る
-// - 前面カメラ向かい合わせモード：見せるコードと映像を並べ、見せながら読む。
+// - 前面カメラ向かい合わせモード：見せるコードと映像を1つの画面に置き、見せながら読む（face-view.ts）。
 
 import {createStructuredAppend, type StructuredAppendSymbol} from '@kubohiroya/qrcode-structured-append';
 import {createPairing, type Pairing, type PairingOptions} from './pairing.ts';
 import {openCamera, type CameraChoice, type CameraReader, type DecodeCodes} from './camera.ts';
 import {Chime, connectedNotes, readingNotes} from './chime.ts';
+import {createFaceView} from './face-view.ts';
 import {drawProgress, flash, vibrate} from './feedback.ts';
 import {pairingWords} from './messages-pairing.ts';
 import {stepWords, type Step} from './messages-steps.ts';
 import {PAIRING_STYLE} from './pairing-style.ts';
 import {faceScene, scene} from './scene.ts';
-import type {PairingSettings, PairingWay} from './settings.ts';
+import {AUTO_START, type PairingSettings, type PairingWay} from './settings.ts';
 
 type Windows = typeof import('@kubohiroya/turbowarp-plus-editor-windows');
-export interface PairingDialogOptions extends Omit<PairingOptions, 'prepare'> {
+export interface PairingDialogOptions extends Omit<PairingOptions, 'prepare' | 'autoStart'> {
     document: Document;
     locale: string;
     decode: DecodeCodes;
@@ -88,7 +89,7 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
     let ended = false;
     const closed = new Promise<void>(resolve => { done = resolve; });
 
-    const pairing = createPairing({...options, prepare: () => openEye()});
+    const pairing = createPairing({...options, prepare: () => openEye(), autoStart: () => settings.autoStart()});
     const {side} = pairing;
     const {again} = pairing.state();
 
@@ -115,7 +116,7 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
     const back = button('back', '←', () => goBack());
     const swap = button('swap', '', () => {
         looking = inviting = false;
-        pairing.begin(!pairing.state().first);
+        pairing.begin({first: !pairing.state().first, facing: false});
     });
     corners.append(back, swap);
 
@@ -137,11 +138,36 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
     swapSetting.addEventListener('change', () => { settings.save({swap: swapSetting.checked}); });
     const swapLabel = document.createElement('label');
     swapLabel.append(swapSetting, ` ${steps.swapSetting}`);
+    const autoOn = Object.assign(document.createElement('input'), {type: 'checkbox', className: 'tw-plus-pairing__auto'});
+    const seconds = Object.assign(document.createElement('input'), {type: 'number', className: 'tw-plus-pairing__seconds', required: true,
+        min: String(AUTO_START.least), max: String(AUTO_START.most), step: '1'});
+    const showAuto = () => {
+        const wait = settings.autoStart();
+        autoOn.checked = wait !== 'off';
+        autoOn.disabled = settings.fixed('autoStart');
+        seconds.disabled = autoOn.disabled || !autoOn.checked;
+        seconds.value = String(wait === 'off' ? AUTO_START.first : wait);
+    };
+    showAuto();
+    autoOn.setAttribute('aria-label', steps.autoStart.join(' … '));
+    seconds.setAttribute('aria-label', steps.autoStart.join(' … '));
+    for (const input of [autoOn, seconds]) {
+        input.addEventListener('change', () => {
+            // 決められない数は、前の値に戻す
+            if (!autoOn.checked) settings.save({autoStart: 'off'});
+            else if (seconds.checkValidity()) settings.save({autoStart: seconds.valueAsNumber});
+            showAuto();
+        });
+    }
+    const autoLabel = document.createElement('div');
+    autoLabel.append(autoOn, ` ${steps.autoStart[0]} `, seconds, ` ${steps.autoStart[1]}`);
+    const decided = () => Object.assign(document.createElement('p'), {textContent: steps.fixed});
     setting.append(Object.assign(document.createElement('summary'), {textContent: steps.settings}), swapLabel);
-    if (settings.fixed('swap')) setting.append(Object.assign(document.createElement('p'), {textContent: steps.fixed}));
+    if (settings.fixed('swap')) setting.append(decided());
+    setting.append(autoLabel);
+    if (settings.fixed('autoStart')) setting.append(decided());
     choose.append(ways, setting);
 
-    const face = make('p', 'face', words.face);
     const picture = make('div', 'scene');
     const banner = make('p', 'banner');
     banner.setAttribute('role', 'status');
@@ -179,7 +205,11 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
     const cancel = dialogAction(button('cancel', words.cancel, () => stop()), 'cancel');
     const light = make('div', 'flash');
     light.setAttribute('aria-hidden', 'true');
-    frame.body.append(corners, choose, face, picture, banner, status, boxes, row, count, main, already, bar);
+    const face = createFaceView(document, steps.face, {code, view, video}, frame.dialog, () => {
+        chime.unlock();
+        pairing.request();
+    }, () => render());
+    frame.body.append(corners, choose, face.panel, picture, banner, status, face.seen, boxes, row, count, main, already, face.go, bar);
     frame.actions(cancel, retry);
     frame.dialog.append(style, light);
 
@@ -194,7 +224,11 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
         if (camera) return Promise.resolve();
         if (opening) return opening;
         const mine = eye;
-        const now: Promise<void> = openCamera(document, video, options.decode, each => { if (camera) pairing.read(each); }, log, chosen ?? camerasFace()).then(opened => {
+        const now: Promise<void> = openCamera(document, video, options.decode, (each, picture) => {
+            if (!camera) return;
+            if (way === 'face') face.look(each, picture);
+            pairing.read(each);
+        }, log, chosen ?? camerasFace()).then(opened => {
             // 開くのを待つ間に、要らなくなった
             if (ended || mine !== eye) return opened.close();
             camera = opened;
@@ -212,16 +246,41 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
 
     /* --- the ways and the steps --- */
 
-    function pick(next: PairingWay): void {
+    /** The code and the picture stand in the screen of the way in use. */
+    function setWay(next: PairingWay): void {
+        if (way === next) return;
+        closeEye();
+        // 別のつなぎ方では、別のカメラから始める
+        chosen = null;
         way = next;
-        settings.save({way});
+        shown = [];
+        code.removeAttribute('style');
+        if (way === 'face') face.take();
+        else row.append(code, view);
+    }
+    let awake: WakeLockSentinel | null = null;
+    /** Two devices on a desk are not touched while they are placed. */
+    function stayAwake(on: boolean): void {
+        if (!on) {
+            void awake?.release().catch(() => {});
+            awake = null;
+        } else if (!awake) {
+            void window.navigator.wakeLock?.request('screen').then(lock => {
+                if (ended || awake) void lock.release();
+                else awake = lock;
+            }).catch(() => {});
+        }
+    }
+    function pick(next: PairingWay): void {
+        setWay(next);
+        settings.save({way: next});
         looking = false;
         // 設定が変わっているかもしれない
         invitation = null;
         // 相手が画面②にいなければ、QR コードを見せても読めない
         inviting = way === 'rear' && side === 'host' && !again;
         if (inviting) render();
-        else pairing.begin(side === 'host');
+        else pairing.begin({first: side === 'host', facing: way === 'face'});
     }
     function stepOf(): Step | null {
         const {phase, first} = pairing.state();
@@ -263,7 +322,7 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
             looking = false;
         } else if (to === 2) {
             looking = false;
-            return pairing.begin(false);
+            return pairing.begin({first: false, facing: false});
         }
         render();
     }
@@ -271,7 +330,7 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
         chime.unlock();
         if (inviting) {
             inviting = false;
-            pairing.begin(true);
+            pairing.begin({first: true, facing: false});
             return;
         }
         looking = true;
@@ -285,6 +344,8 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
         off();
         window.clearInterval(turning);
         resized.disconnect();
+        face.dispose();
+        stayAwake(false);
         closeEye();
         pairing.dispose();
         frame.close();
@@ -350,6 +411,11 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
     }
     function drawNow(): void {
         if (!shown.length || code.hidden) return;
+        if (way === 'face') {
+            // 少し粗く描いて縮めるより、細かく描いて縮める方が、縁がはっきりする
+            draw(code, shown[at], 1000);
+            return face.place();
+        }
         const numbered = way === 'rear';
         const ratio = numbered ? window.devicePixelRatio || 1 : 1;
         draw(code, shown[at], numbered ? Math.min(row.clientWidth, row.clientHeight) * ratio : 700);
@@ -369,24 +435,24 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
         if (ended || holding) return;
         const state = pairing.state();
         const {phase, problem} = state;
-        if (phase === 'done' && (way !== 'rear' || saidConnected)) {
-            options.notice(state.again ? words.done.again : words.done[side]);
-            return close();
-        }
+        if (phase === 'done' && saidConnected) return close();
         // 小さな作品は、すぐに届く。つながったことを読めるだけの間は、画面を残す
         if (phase === 'done') {
             saidConnected = true;
+            options.notice(state.again ? words.done.again : words.done[side]);
             hold();
         }
         const step = stepOf(), failed = phase === 'failed', choosing = !way && !failed;
         const wait = phase === 'sending' || phase === 'receiving' || phase === 'done';
-        const reads = !failed && (step === null ? phase === 'show' || phase === 'read' || phase === 'answer' : step === 2 || step === 4);
+        const reads = !failed && (step === null ? phase === 'facing' : step === 2 || step === 4);
         // 使わない画面では、カメラを止める。許可をもらうためだけに開いたときは、コードができるまで待つ
         if (camera && (step === null ? !way || failed || wait : !reads && phase !== 'starting')) closeEye();
 
-        frame.dialog.dataset.screen = choosing ? 'ways' : failed ? 'failed' : String(step ?? 'face');
-        frame.dialog.dataset.size = step && !failed ? 'full' : 'large';
-        setText(frame.title, step && !failed ? steps.title[step] : again ? words.again : words.title[side]);
+        frame.dialog.dataset.screen = choosing ? 'ways' : failed ? 'failed' : step ? String(step) : wait ? 'linked' : 'face';
+        frame.dialog.dataset.size = way && !failed ? 'full' : 'large';
+        const placed = !failed && way === 'face' && !wait, met = placed ? state.face : null;
+        const facingNow = met && met.phase !== 'aligning' && !met.lost;
+        setText(frame.title, step && !failed ? steps.title[step] : placed ? facingNow ? steps.face.exchanging : met?.lost ? steps.face.alignLost : steps.face.align : again ? words.again : words.title[side]);
         const to = before(step);
         back.hidden = !to;
         const label = to ? to === 'ways' ? steps.back.ways : steps.back.step(to) : '';
@@ -395,28 +461,32 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
         const other: Step | null = failed || !settings.swap() ? null : step === 1 || step === 3 ? 2 : step === 2 ? 3 : null;
         swap.hidden = !other;
         if (other) labelStep(swap, steps.swap, other);
-        corners.hidden = back.hidden && swap.hidden;
+        // コードをカメラに近づけるため、向かい合わせでは見出しの横に置く
+        const home = placed ? frame.dialog.querySelector('header')! : corners;
+        if (back.parentElement !== home) home.prepend(back);
+        corners.hidden = placed || (back.hidden && swap.hidden);
         choose.hidden = !choosing;
 
-        face.hidden = step !== null || !reads;
+        face.panel.hidden = !placed;
         picture.hidden = failed || (step !== 1 && step !== 4);
         if (!picture.hidden) {
             const which = step === 1 ? 'you' : 'they';
             if (picture.dataset.showing !== which) picture.innerHTML = scene(which, steps.scene);
             picture.dataset.showing = which;
         }
-        const word = failed && (problem === 'not-connected' || problem === 'error') ? steps.failed : step && wait ? steps.connected : step && state.whole && reads ? steps.allRead : '';
+        const word = failed && (problem === 'not-connected' || problem === 'error') ? steps.failed : way && wait ? steps.connected : step && state.whole && reads ? steps.allRead : '';
         banner.hidden = !word;
         banner.toggleAttribute('data-failed', failed);
         setText(banner, word);
 
-        boxes.hidden = step === null || !reads;
+        boxes.hidden = step === null ? !facingNow : !reads;
         if (!boxes.hidden) drawProgress(boxes, state.required, state.missing);
-        const codes = failed || choosing ? [] : step === 1 ? invite() : step === null || step === 3 || step === 5 ? state.codes : [];
+        const codes = failed || choosing ? [] : step === 1 ? invite() : placed || step === 3 || step === 5 ? state.codes : [];
         row.toggleAttribute('data-numbered', step !== null);
         code.hidden = !codes.length;
-        view.hidden = !reads || !camera;
-        row.hidden = failed || choosing || (code.hidden && view.hidden && (step === null || wait || phase === 'connecting' || step === 1));
+        // 描かれない映像は止まることがあるので、許可を待つ間も隠さない
+        view.hidden = placed ? false : !reads || !camera;
+        row.hidden = step === null || failed || choosing || (code.hidden && view.hidden && (wait || phase === 'connecting' || step === 1));
         turn.hidden = !camera?.several();
         if (camera) {
             turn.title = steps.turnCamera(camera.facing());
@@ -427,16 +497,19 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
         if (step === 1) labelStep(main, steps.next, 3);
         if (step === 3) labelStep(main, steps.startCamera, 4);
         main.disabled = step === 3 && phase !== 'show';
+        face.update(met);
+        if (!placed) face.seen.hidden = face.go.hidden = true;
+        stayAwake(placed);
         already.hidden = step !== 1 || !codes.length;
 
         retry.hidden = !failed || problem === 'unsaved' || problem === 'over';
-        cancel.hidden = step !== null && !failed && phase !== 'receiving' && phase !== 'sending' && phase !== 'connecting';
+        cancel.hidden = !choosing && !failed && phase !== 'receiving' && phase !== 'sending' && phase !== 'connecting';
         cancel.textContent = phase === 'receiving' ? words.stop : words.cancel;
         bar.hidden = !wait;
         if (state.share === null && phase !== 'done') bar.removeAttribute('value');
         else bar.value = phase === 'done' ? 1 : state.share!;
 
-        say(failed ? words.problem[problem!] : choosing ? '' : step === null || step > 5 ? told() : instructions(step));
+        say(failed ? words.problem[problem!] : choosing ? '' : met ? state.lost && met.phase === 'aligning' && !met.sees ? words.lost[side] : face.help(met) : step === null || step > 5 ? told() : instructions(step));
         status.hidden = choosing;
         bar.setAttribute('aria-label', status.textContent!);
         showCodes(codes);
@@ -448,10 +521,8 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
     }
     /** Without numbers, and while the project is on its way. */
     function told(): string {
-        const {phase, received, required, lost} = pairing.state();
-        const reads = phase === 'show' || phase === 'read' || phase === 'answer';
-        return (phase === 'starting' && !camera) ? steps.allowCamera : reads && received ? words.reading(received, required) :
-            reads && lost && phase !== 'answer' ? words.lost[side] : words.phase[phase as keyof typeof words.phase] ?? '';
+        const {phase} = pairing.state();
+        return phase === 'starting' && !camera ? steps.allowCamera : words.phase[phase as keyof typeof words.phase] ?? '';
     }
     function instructions(step: Step): string | readonly string[] {
         const {phase, received, required, bothFirst, lost, first} = pairing.state();
@@ -478,6 +549,9 @@ export async function openPairingDialog(options: PairingDialogOptions): Promise<
     const resized = new window.ResizeObserver(() => { if (way === 'rear') drawNow(); });
     resized.observe(row);
     const off = pairing.onChange(() => {
+        // 読んだコードから、相手のつなぎ方が分かった
+        const {facing, phase} = pairing.state();
+        if (way && phase !== 'idle' && phase !== 'failed' && facing !== (way === 'face')) setWay(facing ? 'face' : 'rear');
         // 切れたら、同じ順番で初めから見せ合う
         if (pairing.state().phase === 'starting') looking = false;
         notice();

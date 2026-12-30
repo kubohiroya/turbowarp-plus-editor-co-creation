@@ -30,7 +30,7 @@ export class CameraError extends Error {
 const REST_MS = 80;
 const MAX_EDGE = 1280;
 
-export async function openCamera(document: Document, video: HTMLVideoElement, decode: DecodeCodes, onRead: (code: CodeRead) => void,
+export async function openCamera(document: Document, video: HTMLVideoElement, decode: DecodeCodes, onRead: (code: CodeRead, picture: {width: number; height: number}) => void,
     log: (message: string, detail?: unknown) => void, first: CameraChoice = {facingMode: 'user'}): Promise<CameraReader> {
     const window = document.defaultView!;
     const media = window.navigator.mediaDevices as MediaDevices | undefined;
@@ -76,7 +76,7 @@ export async function openCamera(document: Document, video: HTMLVideoElement, de
         canvas.height = Math.round(videoHeight * scale);
         const context = canvas.getContext('2d', {willReadFrequently: true})!;
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
-        for (const code of await decode(context.getImageData(0, 0, canvas.width, canvas.height))) if (!closed) onRead(code);
+        for (const code of await decode(context.getImageData(0, 0, canvas.width, canvas.height))) if (!closed) onRead(code, canvas);
     };
     const run = async () => {
         while (!closed) {

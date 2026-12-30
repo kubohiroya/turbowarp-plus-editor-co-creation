@@ -35,6 +35,23 @@ test('PS-02 values that cannot be read, saved or asked for, count as not given',
     assert.deepEqual([none.swap(), none.way()], [false, 'face']);
 });
 
+test('PS-04 the seconds until two devices start by themselves: a whole number from 1 to 60, or off', () => {
+    for (const [value, wanted] of [['1', 1], ['60', 60], ['off', 'off']] as const) {
+        const settings = createSettings(storage('{"autoStart":9}'), readAddress(`${PAGE}?twPlusCoCreationAutoStart=${value}`));
+        assert.deepEqual([settings.autoStart(), settings.fixed('autoStart'), settings.fixed('swap')], [wanted, true, false]);
+    }
+    for (const value of ['0', '61', '05', '-1', '2.5', '1e1', 'OFF', '', ' 5']) {
+        const settings = createSettings(storage(), readAddress(`${PAGE}?twPlusCoCreationAutoStart=${encodeURIComponent(value)}`));
+        assert.deepEqual([settings.autoStart(), settings.fixed('autoStart')], [5, false], value);
+    }
+    const kept = storage();
+    createSettings(kept).save({autoStart: 'off'});
+    assert.equal(createSettings(kept).autoStart(), 'off');
+    createSettings(kept).save({autoStart: 12, swap: false});
+    assert.deepEqual([createSettings(kept).autoStart(), createSettings(kept).swap()], [12, false]);
+    for (const value of ['0', '61', '"5"', '2.5', 'null']) assert.equal(createSettings(storage(`{"autoStart":${value}}`)).autoStart(), 5);
+});
+
 test('PS-03 the address for a friend keeps the others, says how to join, and loses only that once opened', () => {
     const address = joinAddress(`${PAGE}?twPlusCoCreation=1#`, {swap: false});
     assert.deepEqual(readAddress(address), {join: 'rear', swap: false});

@@ -37,6 +37,7 @@ With `editorAddress`, the first screen of an invitation shows a QR code that ope
 | --- | --- |
 | `twPlusCoCreationJoin=rear` | Opens the screen to join at once (the QR code for a friend adds it) |
 | `twPlusCoCreationSwap=1` or `0` | Offers the “Switch roles” button or not. It comes before the choice in the settings |
+| `twPlusCoCreationAutoStart=1` to `60`, or `off` | Seconds until two devices that see each other start by themselves in face-to-face mode; `off`: only when told to. It comes before the choice in the settings. Both devices follow the one that invites |
 
 `home` follows the project of the VM: when another one is opened, it leaves the session and connects to the new project. The connection goes on while no panel is mounted. `attachCoCreation` is the same for one project (one port of workspace-hub), without the panel.
 

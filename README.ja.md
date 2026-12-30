@@ -37,6 +37,7 @@ const panel = home.mount(element); // パネル：招待・参加・担当の受
 | --- | --- |
 | `twPlusCoCreationJoin=rear` | 参加の画面をすぐに開く（友だち用の QR コードが付ける） |
 | `twPlusCoCreationSwap=1`・`0` | 「役割を交代」のボタンを出す・出さない。設定の画面での指定より優先する |
+| `twPlusCoCreationAutoStart=1`〜`60`・`off` | 向かい合わせモードで、互いに読めてから自動で始めるまでの秒数。`off` は自動で始めない。設定の画面での指定より優先する。2台は、招待した側の値に従う |
 
 `home` は、VM が開いている作品に付いていきます。別の作品を開くと、共同編集から離れて新しい作品につなぎ直します。パネルを表示していない間も、つながりは続きます。`attachCoCreation` は、作品1つ（workspace-hub の口1つ）だけを扱う、パネルのない形です。
 
