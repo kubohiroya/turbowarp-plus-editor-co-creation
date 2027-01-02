@@ -3,7 +3,7 @@
 // 試験のページが `window.coTest` に出す口の型。Node 側（Playwright）とページ側の両方が使う。`vm`・`ws` は固定版の
 // scratch-vm と scratch-blocks の実物で、型を持たないので `any` にする。
 
-import type {EditGateState, RoomSide, RoomState, TargetKey} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
+import type {EditGateState, RoomPerson, RoomSide, RoomState, TargetKey} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 
 /** One block of a target, without what differs between VMs (the id is the key of the record it is in). */
 export interface BlockSummary {
@@ -77,6 +77,7 @@ export interface CoPage {
     take(targetName: string): Promise<void>;
     /** To the other person. */
     give(targetName: string): Promise<boolean>;
+    remove(person: RoomPerson): Promise<boolean>;
     /** Why things this tab asked for were not done, so far. */
     refusals(): string[];
     /** What the screen says. `sent`: the largest progress seen, in bytes. */

@@ -67,7 +67,7 @@ export function createReconnectBand(options: ReconnectBandOptions): {dispose(): 
     let lost = false;
     const check = () => {
         const state = room.state();
-        // まだだれも来ていない部屋では出さない
+        // まだだれも来ていない部屋では出さない。ホストは、だれか1人とでもつながっていれば出さない：切れた人はパネルに出る
         const now = !!state?.id && !state.linked;
         if (now === lost) {
             if (now && !element.hidden) show(true);

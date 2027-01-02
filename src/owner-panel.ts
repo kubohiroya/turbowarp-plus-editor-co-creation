@@ -8,8 +8,9 @@
 //
 // だれの担当かはホストの hub が決める。ここは頼むだけで、答え（`room` の知らせ）が来るまで表示を変えない。
 
-import type {CoCreationRoom, HubResult, RoomState, RoomTarget, TargetKey} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
+import type {CoCreationRoom, HubResult, RoomPerson, RoomState, RoomTarget, TargetKey} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 import {ownerWords, type OwnerWords} from './messages-owners.ts';
+import {byNumber, calledIn, many, numberOf} from './people.ts';
 
 export type OwnerCase = 'mine' | 'giving' | 'other' | 'asking' | 'free';
 export type OwnerAction = 'give' | 'take' | 'ask' | 'withdraw';
@@ -33,24 +34,26 @@ export function ownerCase(state: RoomState, key: TargetKey, letting: boolean): O
     const owner = state.owners[key];
     if (owner === undefined) return null;
     if (owner === null) return 'free';
-    if (owner === state.side) return letting ? 'giving' : 'mine';
-    return state.wants[key] === state.side ? 'asking' : 'other';
+    if (owner === state.me) return letting ? 'giving' : 'mine';
+    return state.wants[key] === state.me ? 'asking' : 'other';
 }
 /** The host's hub is the one that decides: it can take a free target without a line. All else needs the friend. */
 export const canPress = (state: RoomState, action: OwnerAction): boolean => state.linked || (action === 'take' && state.side === 'host');
-/** The friend's askings that wait for this person. */
+/** Somebody else asks for it already: one at a time. */
+export const askedByOther = (state: RoomState, key: TargetKey): boolean => !!state.wants[key] && state.wants[key] !== state.me;
+/** The others' askings that wait for this person. */
 export const askedOf = (state: RoomState): TargetKey[] =>
-    Object.keys(state.wants).filter(key => state.wants[key] !== state.side && state.owners[key] === state.side) as TargetKey[];
+    Object.keys(state.wants).filter(key => askedByOther(state, key as TargetKey) && state.owners[key] === state.me) as TargetKey[];
 
 export type OwnerNews = {what: 'came' | 'kept'; key: TargetKey};
 /** What to tell this person about the change from `before` to `now`; `dropped`: askings this person ended. */
 export function ownerNews(before: RoomState | null, now: RoomState, dropped: ReadonlySet<TargetKey>): OwnerNews[] {
-    if (!before || before.id !== now.id || before.side !== now.side) return [];
+    if (!before || before.id !== now.id || before.me !== now.me) return [];
     const news: OwnerNews[] = [];
     for (const key of Object.keys(now.owners) as TargetKey[]) {
         const was = before.owners[key];
-        if (was && was !== now.side && now.owners[key] === now.side) news.push({what: 'came', key});
-        else if (before.wants[key] === now.side && !now.wants[key] && now.owners[key] === was && !dropped.has(key)) news.push({what: 'kept', key});
+        if (was && was !== now.me && now.owners[key] === now.me) news.push({what: 'came', key});
+        else if (before.wants[key] === now.me && !now.wants[key] && now.owners[key] === was && !dropped.has(key)) news.push({what: 'kept', key});
     }
     return news;
 }
@@ -60,8 +63,9 @@ export interface Owners {
     readonly busy: ReadonlySet<TargetKey>;
     /** The askings this person ended. */
     readonly dropped: Set<TargetKey>;
-    act(action: OwnerAction, key: TargetKey): void;
-    /** Turns the friend's asking down. */
+    /** `to`: who gets what is given. Without it, the one who asks, or the only other person. */
+    act(action: OwnerAction, key: TargetKey, to?: RoomPerson): void;
+    /** Turns somebody's asking down. */
     later(key: TargetKey): void;
     onBusy(listener: () => void): () => void;
     dispose(): void;
@@ -72,7 +76,7 @@ export const nameIn = (list: RoomTarget[], key: TargetKey, words: OwnerWords): s
 };
 /** Somebody has come: before that there is nobody to give anything to. */
 export const met = (state: RoomState | null): state is RoomState =>
-    !!state && (state.linked || !!state.id || state.side === 'guest' || Object.values(state.owners).includes('guest'));
+    !!state && (state.linked || state.people.length > 0);
 
 export function createOwners({room, locale, notice}: Pick<OwnerPanelOptions, 'room' | 'locale' | 'notice'>): Owners {
     /** Asked for, and not answered by the hub: a second press does nothing. */
@@ -93,8 +97,12 @@ export function createOwners({room, locale, notice}: Pick<OwnerPanelOptions, 'ro
         if (!done) notice(words.failed(name));
         tell();
     }
-    const run: Record<OwnerAction, (key: TargetKey) => Promise<boolean>> = {
-        give: room.give,
+    const run: Record<OwnerAction, (key: TargetKey, to?: RoomPerson) => Promise<boolean>> = {
+        give: async (key, to) => {
+            const state = room.state();
+            const next = to ?? state?.wants[key] ?? (state && !many(state) ? state.people[0]?.id : undefined);
+            return !!next && room.give(key, next);
+        },
         take: async key => (await room.take(key)).ok,
         ask: async key => (await room.take(key)).ok,
         withdraw: async key => {
@@ -106,7 +114,7 @@ export function createOwners({room, locale, notice}: Pick<OwnerPanelOptions, 'ro
     };
     return {
         busy, dropped,
-        act(action, key) { void press(key, () => run[action](key)); },
+        act(action, key, to) { void press(key, () => run[action](key, to)); },
         later(key) { void press(key, async () => (await room.drop(key)).ok); },
         onBusy(listener) {
             listeners.add(listener);
@@ -119,6 +127,19 @@ export function createOwners({room, locale, notice}: Pick<OwnerPanelOptions, 'ro
     };
 }
 
+export interface OwnerButton {id: string; label: string; off: string | false; run(owners: Owners): void}
+/** What this person can do about a target: one button, or one for each person it can be given to. */
+export function ownerButtons(state: RoomState, key: TargetKey, which: OwnerCase, words: OwnerWords): OwnerButton[] {
+    const action = ACTIONS[which];
+    if (!action) return [];
+    if (action === 'give' && many(state)) {
+        return byNumber(state.people).map(({id}) => ({id: `give-${id}`, label: words.giveTo(numberOf(id)), off: !canPress(state, 'give') && words.offline,
+            run: owners => owners.act('give', key, id)}));
+    }
+    return [{id: action, label: words[action], off: !canPress(state, action) ? words.offline : action === 'ask' && askedByOther(state, key) && words.taken,
+        run: owners => owners.act(action, key)}];
+}
+
 export function createOwnerPanel(options: OwnerPanelOptions & {owners: Owners}): {dispose(): void} {
     const {document, room, owners} = options;
     const {busy, dropped} = owners;
@@ -128,7 +149,7 @@ export function createOwnerPanel(options: OwnerPanelOptions & {owners: Owners}):
 .${OWNER_PANEL_CLASS} { position: absolute; top: 0.5rem; right: 0.5rem; z-index: 1000; display: flex; flex-direction: column; align-items: flex-end;
     gap: 0.25rem; max-width: calc(100% - 1rem); pointer-events: none; font: 0.8125rem/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; }
 .${OWNER_PANEL_CLASS}[hidden] { display: none; }
-.${OWNER_PANEL_CLASS}__row { display: flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.5rem; border-radius: 0.5rem; pointer-events: auto;
+.${OWNER_PANEL_CLASS}__row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.25rem 0.5rem; border-radius: 0.5rem; pointer-events: auto;
     background: #fff; color: #333; border: 1px solid rgba(0, 0, 0, 0.25); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15); }
 .${OWNER_PANEL_CLASS}__row[data-case="mine"] { border-left: 0.375rem solid #0a7d4b; }
 .${OWNER_PANEL_CLASS}__row:not([data-case="mine"]) { border-left: 0.375rem solid #b85c00; }
@@ -195,7 +216,7 @@ export function createOwnerPanel(options: OwnerPanelOptions & {owners: Owners}):
             now.add(tile);
             marked.add(tile);
             tile.setAttribute(MARK, kind);
-            tile.setAttribute(LABEL, words.mark[kind]);
+            tile.setAttribute(LABEL, kind === 'other' && many(state!) ? words.markOf(numberOf(state!.owners[target.key]!)) : words.mark[kind]);
         }
         for (const tile of marked) {
             if (now.has(tile)) continue;
@@ -215,16 +236,15 @@ export function createOwnerPanel(options: OwnerPanelOptions & {owners: Owners}):
         const key = room.shown();
         if (state && key) {
             const which = ownerCase(state, key, busy.has(key) || !room.mayEdit(key));
-            const action = which && ACTIONS[which];
-            if (which) used.add(row('shown', which, words.says[which], action ? [{
-                label: words[action], run: () => owners.act(action, key), off: busy.has(key) ? '' : !canPress(state, action) && words.offline
-            }] : []));
+            if (which) used.add(row('shown', which, words.says(which, calledIn(state, state.owners[key], options.locale())),
+                askedOf(state).includes(key) && many(state) ? [] : ownerButtons(state, key, which, words)
+                    .map(({label, off, run}) => ({label, run: () => run(owners), off: busy.has(key) ? '' : off}))));
         }
         for (const asked of state ? askedOf(state) : []) {
             const name = nameIn(list, asked, words);
             if (name === undefined) continue;
             const off = busy.has(asked) || !room.mayEdit(asked) ? '' : !state!.linked && words.offline;
-            used.add(row(`asked:${asked}`, 'asked', words.asked(name), [
+            used.add(row(`asked:${asked}`, 'asked', words.asked(name, calledIn(state!, state!.wants[asked], options.locale())), [
                 {label: words.handOver, run: () => owners.act('give', asked), off},
                 {label: words.later, run: () => owners.later(asked), off}
             ]));
@@ -243,11 +263,11 @@ export function createOwnerPanel(options: OwnerPanelOptions & {owners: Owners}):
         if (now) {
             const words = ownerWords(options.locale());
             const news = ownerNews(before, now, dropped);
-            for (const key of [...dropped]) if (now.wants[key] !== now.side) dropped.delete(key);
+            for (const key of [...dropped]) if (now.wants[key] !== now.me) dropped.delete(key);
             const list = room.targets();
             const said = news.flatMap(({what, key}) => {
                 const name = nameIn(list, key, words);
-                return name === undefined ? [] : [words[what](name)];
+                return name === undefined ? [] : [what === 'came' ? words.came(name) : words.kept(name, calledIn(now, now.owners[key], options.locale()))];
             });
             if (said.length) options.notice(said.join(' '));
         }

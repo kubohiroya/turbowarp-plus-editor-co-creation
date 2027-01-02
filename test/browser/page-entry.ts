@@ -273,13 +273,14 @@ const api: CoPage = {
     async host() {
         await room().host();
         // 試験では、だれの担当でもないところから始める
-        for (const {key} of room().targets()) await room().give(key, false);
+        for (const {key} of room().targets()) await room().give(key, null);
     },
     async take(name) {
         const answer = await room().take(keyOf(name));
         if (!answer.ok) throw new Error(answer.error.message);
     },
-    give: name => room().give(keyOf(name)),
+    remove: person => room().remove(person),
+    give: name => room().give(keyOf(name), room().state()!.people[0].id),
     refusals: () => [...refusals],
     status() {
         const join = joining();

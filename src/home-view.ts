@@ -7,7 +7,8 @@ import type {CoCreationHomeOptions, HomeModel, Joined} from './home.ts';
 import {homeWords} from './messages-home.ts';
 import {ownerWords} from './messages-owners.ts';
 import {pairingWords} from './messages-pairing.ts';
-import {ACTIONS, askedOf, canPress, met, nameIn, ownerCase} from './owner-panel.ts';
+import {askedOf, met, nameIn, ownerButtons, ownerCase} from './owner-panel.ts';
+import {MAX_PEOPLE, byNumber, calledIn, many, nameOf, numberOf} from './people.ts';
 
 export const HOME_CLASS = 'tw-plus-co-creation-home';
 const STYLE = `
@@ -90,27 +91,44 @@ export function mountHome(parent: HTMLElement, model: HomeModel, options: CoCrea
             const name = nameIn(targets, key, own)!;
             if (!which) continue;
             const row = make('li', '', 'target');
-            row.append(make('span', name, 'name'), make('span', own.whose[which]));
-            const off = (allowed: boolean) => owners.busy.has(key) || state.ending ? '' : !allowed && own.offline;
-            const add = (id: string, label: string, press: (key: TargetKey) => void, allowed: boolean) =>
-                row.append(button(`${id}:${key}`, label, () => press(key), {name, off: off(allowed)}));
-            const action = ACTIONS[which];
+            row.append(make('span', name, 'name'), make('span', own.whose(which, calledIn(state, state.owners[key], options.locale()))));
+            const add = (id: string, label: string, press: (key: TargetKey) => void, off: string | false) =>
+                row.append(button(`${id}:${key}`, label, () => press(key), {name, off: owners.busy.has(key) || state.ending ? '' : off}));
             if (asked.has(key)) {
-                row.append(make('span', own.asked(name), 'asked'));
-                add('give', own.handOver, each => owners.act('give', each), state.linked);
-                add('later', own.later, owners.later, state.linked);
-            } else if (action) {
-                add(action, own[action], each => owners.act(action, each), canPress(state, action));
+                row.append(make('span', own.asked(name, calledIn(state, state.wants[key], options.locale())), 'asked'));
+                add('give', own.handOver, each => owners.act('give', each), !state.linked && own.offline);
+                add('later', own.later, owners.later, !state.linked && own.offline);
+            } else {
+                for (const {id, label, off, run} of ownerButtons(state, key, which, own)) add(id, label, () => run(owners), off);
             }
             list.append(row);
         }
+        const several = many(state), hosting = state.side === 'host';
+        const pair = (more: boolean) => () => void coCreation.pair(state.side, undefined, more).catch(error => log('pairing: the dialog did not open', error));
+        const people = make('ul');
+        people.setAttribute('aria-label', words.people);
+        for (const {id, linked} of several ? byNumber(state.people) : []) {
+            const name = nameOf(id, options.locale()).replace(/^./, first => first.toUpperCase());
+            const row = make('li', '', 'target');
+            // 参加者に見えるのは、ホストが知らせた様子。自分がつながっていなければ、分からない
+            row.append(make('span', name, 'name'), make('span', !state.linked && !hosting ? words.unknown : linked ? words.here : words.away));
+            if (hosting) {
+                const off = state.ending ? '' : false;
+                if (!linked) row.append(button(`again:${id}`, band.reconnect, pair(false), {name, off}));
+                row.append(button(`remove:${id}`, words.remove, () => void coCreation.remove(id).catch(error => log('co-creation: nobody was taken out', error)), {name, off}));
+            }
+            people.append(row);
+        }
+        const full = state.people.length >= MAX_PEOPLE - 1;
         return [
-            status(state.linked ? words.linked : over ? words.over : words.lost, !state.linked),
+            status(state.linked ? several ? words.together(state.people.length + 1) : words.linked : over ? words.over : words.lost, !state.linked),
+            ...several ? [make('p', words.you(numberOf(state.me))), people] : [],
+            ...hosting && state.linked ? [full ? make('p', words.full) : actions(button('more', words.more, pair(true), {off: state.ending ? '' : false}))] : [],
             ...state.linked ? [] : [actions(
-                ...over ? [] : [button('again', band.reconnect, () => void coCreation.pair(state.side).catch(error => log('pairing: the dialog did not open', error)), {main: true})],
+                ...over ? [] : [button('again', band.reconnect, pair(false), {main: true})],
                 button('alone', band.alone, end))],
-            make('h2', own.list), list, make('p', words.hint),
-            ...state.linked ? [actions(button('end', words.end, end))] : []
+            make('h2', own.list), list, make('p', several ? words.hints : words.hint),
+            ...state.linked ? [actions(button('end', several && !hosting ? words.leave : words.end, end))] : []
         ];
     }
     function render(): void {

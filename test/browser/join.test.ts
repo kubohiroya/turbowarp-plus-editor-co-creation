@@ -121,7 +121,7 @@ test('JN2-03 the guest\'s own work is not replaced, and says why', {timeout: 90_
     assert.deepEqual([notices.length, cursor], [1, 0]);
 });
 
-test('JN2-04 the line is lost: the same guest goes on where it was; a guest who comes anew gets the project, and the old one is out', {timeout: 90_000}, async t => {
+test('JN2-04 the line is lost: the same guest goes on where it was; a guest who comes anew gets the project and a place of their own; the old one is out when the host says so', {timeout: 90_000}, async t => {
     const [a, b, c] = await Promise.all([host(t, 'jn4'), guest(t, 'other4'), guest(t, 'third4')]);
     await pairUp(a[0], b[0], [...a, ...b], b);
     await has(b[0], 'Sprite2');
@@ -138,6 +138,11 @@ test('JN2-04 the line is lost: the same guest goes on where it was; a guest who 
 
     await drop([...a, ...b]);
     await pairUp(a[0], c[0], [...a, ...c], c);
+    await has(c[0], 'Sprite2');
+    // 戻っていない人の場所と担当は、ホストが外すまで残る
+    const now = await inPage(c[0], api => ({state: api.state()!, sprite: api.keyOf('Sprite2')}), null);
+    assert.deepEqual([now.state.me, now.state.owners[now.sprite], now.state.people.map(({id, linked}) => `${id} ${linked}`)], ['guest2', 'guest', ['host true', 'guest false']]);
+    assert.equal(await inPage(a[0], api => api.remove('guest'), null), true);
     const end = await allSame(pairOf(a, c));
     assert.ok('q0' in end.summary.targets[2].blocks);
     // 前の参加者の担当は空いている

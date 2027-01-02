@@ -3,13 +3,14 @@
 // 共同編集の線の管理（docs/design.ja.md）。タブごとに1つ動く。
 //
 // - 最初の1本は、QR コードで渡す offer・answer でつなぐ（`offer`・`answer`・`accept`）。
-// - 作品を運ぶ線は、2人の間でいつも1本。その両端のタブが接続役（`room.bridge`）になる。
+// - 参加者は全員、ホストとだけつながる。下の決まりは、ホストと参加者1人の組ごとのもの。
+// - 作品を運ぶ線は、1組にいつも1本。その両端のタブが接続役（`room.bridge`）になる。
 // - つながっている間に、別のタブ同士で予備の線を張る。つなぐための情報は、使っている線で運ぶ。接続役のタブが閉じたり
 //   線の返事がなくなったりしたら、予備の線を持つタブがすぐに代わる。QR コードを読み直さなくてよい。
 // - 予備の線を張る相手を決めるのは、ホストの接続役だけ。使う線が2本になったときも、ホストが1本に決める。
 // - 同じ人のタブ同士は BroadcastChannel で話す。運ぶものはつなぐための情報と、タブの出入りだけ。
 
-import type {CoCreationRoom, RoomBridge, RoomHandover, TabId} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
+import type {CoCreationRoom, RoomBridge, RoomHandover, RoomPeer, RoomPerson, TabId} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 import {createPeer, type Peer, type PeerOptions} from './peer.ts';
 
 export interface LinesOptions {
@@ -28,8 +29,12 @@ export interface Lines {
     accept(answer: string): Promise<void>;
     /** This tab's lines: whether each is alive, and whether it carries the project. */
     list(): {id: string; alive: boolean; carries: boolean}[];
-    /** Whether the line made with the codes is alive. */
+    /** Whether the line made with the last codes is alive. */
     first(): boolean;
+    /** Whether that line has found who is at its other end, and they are in the room. */
+    met(): boolean;
+    /** New codes are about to come: `first` and `met` no longer speak of the line before, which goes on. */
+    anew(): void;
     /** From now on, without a room here, asks the other side for its project. */
     receive(): void;
     /** Stops receiving, and closes the line of the codes unless it is in use. False when it is too late. */
@@ -42,7 +47,9 @@ export interface Lines {
     dispose(): void;
 }
 
-interface Line {id: string; peer: Peer; bridge: RoomBridge | null; join: RoomHandover | null}
+/** `person`: who is at the other end; at the host, null until they said so, and after they left. */
+interface Line {id: string; peer: Peer; person: RoomPerson | null; bridge: RoomBridge | null; join: RoomHandover | null}
+interface Spare {line: string; own: TabId; other: TabId; up: boolean; timer: ReturnType<typeof setTimeout>}
 /** To the other end of a line, besides the bridge's texts. */
 type Aside =
     | {t: 'tabs'; me: TabId; tabs: TabId[]}
@@ -52,13 +59,17 @@ type Aside =
 /** Between the tabs of one person. */
 type Local =
     | {t: 'who' | 'here' | 'gone'}
-    | {t: 'make'; to: TabId; line: string; peer: TabId}
-    | {t: 'signal'; to: TabId; line: string; kind: 'offer' | 'answer'; data: string; peer?: TabId}
+    | {t: 'make'; to: TabId; line: string; peer: TabId; person: RoomPerson}
+    /** With `peer`: for that tab of `person`, over the line in use. */
+    | {t: 'signal'; to: TabId; line: string; kind: 'offer' | 'answer'; data: string; peer?: TabId; person?: RoomPerson}
     | {t: 'up' | 'down'; line: string}
     | {t: 'close'; to: TabId; line: string};
 const FIRST = 'first';
+const byCodes = (line: string) => line.startsWith(FIRST);
 const MAKE_MS = 8000;
 const LAST_MS = 500;
+/** A guest who left closes their lines; these are closed when they did not. */
+const LEFT_MS = 10_000;
 
 export function createLines(options: LinesOptions): Lines {
     const {room} = options;
@@ -67,10 +78,19 @@ export function createLines(options: LinesOptions): Lines {
     const lines = new Map<string, Line>();
     const tabs = new Set<TabId>([tabId]);
     const listeners = new Set<() => void>();
-    let others: {me: TabId; tabs: TabId[]} | null = null;
-    /** At the host's bridge: the spare line it asked for. */
-    let spare: {line: string; own: TabId; other: TabId; up: boolean; timer: ReturnType<typeof setTimeout>} | null = null;
+    /** The tabs of each person at the other end of a line in use here. */
+    const others = new Map<RoomPerson, {me: TabId; tabs: TabId[]}>();
+    /** At a host's bridge: the spare line it asked for, for each guest. */
+    const spares = new Map<RoomPerson, Spare>();
+    const spareOf = (line: string) => [...spares].find(([, each]) => each.line === line);
+    const forget = (person: RoomPerson) => {
+        clearTimeout(spares.get(person)?.timer);
+        spares.delete(person);
+    };
     let made = 0;
+    /** The line of the last codes. A host who invites one after another has several of them. */
+    let codes = FIRST;
+    let paired = 0;
     let over = false;
     let wanted = !!options.guest;
     let hosting: Promise<void> | null = null;
@@ -90,23 +110,22 @@ export function createLines(options: LinesOptions): Lines {
         if (!('to' in message) || message.to === tabId) hearLocal(from, message);
     };
     const changed = () => { for (const listener of [...listeners]) listener(); };
-    const carrying = () => [...lines.values()].find(line => line.bridge);
+    const carrying = (person: RoomPerson) => [...lines.values()].find(line => line.bridge && line.person === person);
+    /** Those this person has a line to: a host all guests, a guest the host. */
+    const near = (): RoomPeer[] => room.state()?.people.filter(({bridge}) => bridge !== undefined) ?? [];
     const aside = (line: Line, what: Aside) => void line.peer.send(`A${JSON.stringify(what)}`);
     const tellTabs = () => {
-        const line = carrying();
-        if (line) aside(line, {t: 'tabs', me: tabId, tabs: [...tabs]});
+        for (const line of lines.values()) if (line.bridge) aside(line, {t: 'tabs', me: tabId, tabs: [...tabs]});
     };
 
     /* --- the line that carries the project --- */
 
     function carry(line: Line): void {
         // 使い始めた線は、もう予備ではない。相手の知らせで予備を張り直すときに、閉じない
-        if (spare?.line === line.id) {
-            clearTimeout(spare.timer);
-            spare = null;
-        }
-        // 切れたと分かる前の線が残っていれば、先にやめる
-        for (const each of lines.values()) if (each !== line && each.bridge) rest(each);
+        const spare = spareOf(line.id);
+        if (spare) forget(spare[0]);
+        // 同じ人との、切れたと分かる前の線が残っていれば、先にやめる
+        for (const each of lines.values()) if (each !== line && each.bridge && each.person === line.person) rest(each);
         line.bridge?.dispose();
         line.bridge = room.bridge({send: text => line.peer.send(`B${text}`),
             onOver() {
@@ -129,23 +148,37 @@ export function createLines(options: LinesOptions): Lines {
         inRoom = !!state;
         if (ended) finish();
         if (!state) return ask();
-        const line = carrying();
-        if (!state.linked) {
-            const ready = line?.peer.alive ? line : [...lines.values()].find(each => each.peer.alive);
-            if (ready && (!ready.bridge || ready.bridge.greeted)) carry(ready);
-        } else if (line && state.side === 'host' && state.bridge !== tabId) {
-            aside(line, {t: 'rest'});
-            rest(line);
+        for (const {id: person, linked, bridge} of near()) {
+            const line = carrying(person);
+            if (!linked) {
+                // ホストは、だれの線か分からない間は待つ：参加者が先に名乗る
+                const ready = line?.peer.alive ? line : [...lines.values()].find(each => each.peer.alive && each.person === person);
+                if (ready && (!ready.bridge || ready.bridge.greeted)) carry(ready);
+            } else if (line && state.side === 'host' && bridge !== tabId) {
+                aside(line, {t: 'rest'});
+                rest(line);
+            }
         }
+        if (state.side === 'host') part(new Set(near().map(({id}) => id)));
         plan();
+    }
+
+    /** Lets go of the lines of guests who left. The last word still goes over the one in use. */
+    function part(there: Set<RoomPerson>): void {
+        for (const line of lines.values()) {
+            if (!line.person || there.has(line.person)) continue;
+            forget(line.person);
+            others.delete(line.person);
+            line.person = null;
+            setTimeout(() => line.peer.close(), LEFT_MS);
+        }
     }
 
     /** The co-creation is over: this person is alone again, and can invite or join anew. */
     function finish(): void {
         over = wanted = false;
-        others = null;
-        if (spare) clearTimeout(spare.timer);
-        spare = null;
+        others.clear();
+        for (const person of [...spares.keys()]) forget(person);
         // 最後の知らせを受け取ったと、相手に答えてから閉じる
         const old = [...lines.values()];
         setTimeout(() => { for (const line of old) line.peer.close(); }, LAST_MS);
@@ -163,10 +196,10 @@ export function createLines(options: LinesOptions): Lines {
 
     /* --- one line --- */
 
-    function add(id: string): Line {
+    function add(id: string, person: RoomPerson | null): Line {
         lines.get(id)?.peer.close();
         const line: Line = {
-            id, bridge: null, join: null,
+            id, person, bridge: null, join: null,
             peer: createPeer({
                 ...options.peer,
                 onText(text) {
@@ -187,11 +220,22 @@ export function createLines(options: LinesOptions): Lines {
                         return;
                     }
                     // 相手が先に、この線に切り替えた
-                    if (!line.bridge && room.greets(text.slice(1))) carry(line);
+                    if (!line.bridge && room.greets(text.slice(1))) {
+                        if (room.side() === 'host') {
+                            const person = room.caller(text.slice(1));
+                            if (!person) {
+                                const answer = room.ended(text.slice(1));
+                                if (answer) void line.peer.send(`B${answer}`);
+                                return;
+                            }
+                            line.person = person;
+                        }
+                        carry(line);
+                    }
                     line.bridge?.receive(text.slice(1));
                 },
                 onAlive(alive) {
-                    if (id !== FIRST) tell({t: alive ? 'up' : 'down', line: id});
+                    if (!byCodes(id)) tell({t: alive ? 'up' : 'down', line: id});
                     if (!alive) rest(line);
                     hearLocal(tabId, {t: alive ? 'up' : 'down', line: id});
                     check();
@@ -202,7 +246,7 @@ export function createLines(options: LinesOptions): Lines {
                     line.join?.dispose();
                     line.join = null;
                     rest(line);
-                    if (id !== FIRST) tell({t: 'down', line: id});
+                    if (!byCodes(id)) tell({t: 'down', line: id});
                     hearLocal(tabId, {t: 'down', line: id});
                 }
             })
@@ -222,29 +266,34 @@ export function createLines(options: LinesOptions): Lines {
 
     function plan(): void {
         const state = room.state();
-        const line = carrying();
-        if (disposed || state?.side !== 'host' || state.bridge !== tabId || !line?.peer.alive || !others) return;
-        const own = [...tabs].find(tab => tab !== tabId) ?? tabId;
-        const other = others.tabs.find(tab => tab !== others!.me) ?? others.me;
-        if (own === tabId && other === others.me) return;
-        if (spare?.own === own && spare.other === other) return;
-        if (spare) drop();
-        const id = `${tabId}:${++made}`;
-        spare = {line: id, own, other, up: false, timer: setTimeout(() => {
-            // 応えないタブは、もういないとみなす。戻ってきたら `here` で知らせてくる
-            if (spare?.line !== id || spare.up) return;
-            if (own !== tabId) tabs.delete(own);
-            drop();
-            tell({t: 'who'});
-        }, MAKE_MS)};
-        tell({t: 'make', to: own, line: id, peer: other});
+        if (disposed || state?.side !== 'host') return;
+        for (const {id: person, bridge} of near()) if (bridge === tabId) planFor(person);
     }
-    function drop(): void {
+    function planFor(person: RoomPerson): void {
+        const there = others.get(person);
+        if (!carrying(person)?.peer.alive || !there) return;
+        const own = [...tabs].find(tab => tab !== tabId) ?? tabId;
+        const other = there.tabs.find(tab => tab !== there.me) ?? there.me;
+        if (own === tabId && other === there.me) return;
+        const spare = spares.get(person);
+        if (spare?.own === own && spare.other === other) return;
+        drop(person);
+        const id = `${tabId}:${++made}`;
+        spares.set(person, {line: id, own, other, up: false, timer: setTimeout(() => {
+            // 応えないタブは、もういないとみなす。戻ってきたら `here` で知らせてくる
+            const now = spares.get(person);
+            if (now?.line !== id || now.up) return;
+            if (own !== tabId) tabs.delete(own);
+            drop(person);
+            tell({t: 'who'});
+        }, MAKE_MS)});
+        tell({t: 'make', to: own, line: id, peer: other, person});
+    }
+    function drop(person: RoomPerson): void {
+        const spare = spares.get(person);
         if (!spare) return;
-        const {line, own, timer} = spare;
-        clearTimeout(timer);
-        spare = null;
-        tell({t: 'close', to: own, line});
+        forget(person);
+        tell({t: 'close', to: spare.own, line: spare.line});
     }
     const failed = (what: string) => (error: unknown) => log(`lines: ${what} failed`, error);
 
@@ -264,34 +313,37 @@ export function createLines(options: LinesOptions): Lines {
             tellTabs();
             return plan();
         case 'make': {
-            const {line: id, peer} = message;
-            add(id).peer.offer().then(data => tell({t: 'signal', to: from, line: id, kind: 'offer', data, peer}), failed('an offer'));
+            const {line: id, peer, person} = message;
+            add(id, person).peer.offer().then(data => tell({t: 'signal', to: from, line: id, kind: 'offer', data, peer, person}), failed('an offer'));
             return;
         }
         case 'signal': {
-            const {line: id, kind, data, peer} = message;
+            const {line: id, kind, data, peer, person = 'host'} = message;
             // 相手のタブ宛て：使っている線で運ぶ
             if (peer) {
-                const line = carrying();
+                const line = carrying(person);
                 if (line) aside(line, {t: 'signal', line: id, kind, to: peer, data});
             } else if (kind === 'offer') {
-                add(id).peer.answer(data).then(answer => tell({t: 'signal', to: from, line: id, kind: 'answer', data: answer, peer: id as TabId}), failed('an answer'));
+                add(id, 'host').peer.answer(data).then(answer => tell({t: 'signal', to: from, line: id, kind: 'answer', data: answer, peer: id as TabId}), failed('an answer'));
             } else {
                 lines.get(id)?.peer.accept(data).catch(failed('a connection'));
             }
             return;
         }
-        case 'up':
-            if (spare?.line === message.line) spare.up = true;
+        case 'up': {
+            const spare = spareOf(message.line);
+            if (spare) spare[1].up = true;
             return;
-        case 'down':
-            if (spare?.line === message.line) {
-                clearTimeout(spare.timer);
-                spare = null;
+        }
+        case 'down': {
+            const spare = spareOf(message.line);
+            if (spare) {
+                forget(spare[0]);
                 // 同じタブがすぐ応えるとは限らない：少し置いて張り直す
                 setTimeout(plan, 1000);
             }
             return;
+        }
         case 'close': {
             // 頼んだタブが知らないうちに、使い始めていることがある
             const line = lines.get(message.line);
@@ -301,41 +353,51 @@ export function createLines(options: LinesOptions): Lines {
     }
     function hearAside(line: Line, message: Aside): void {
         if (message.t === 'tabs') {
-            others = message;
+            if (!line.person) return;
+            others.set(line.person, message);
             plan();
         } else if (message.t === 'rest') {
             rest(line);
             check();
         } else if (message.kind === 'offer') {
             tell({t: 'signal', to: message.to, line: message.line, kind: 'offer', data: message.data});
-        } else if (spare?.line === message.line) {
-            tell({t: 'signal', to: spare.own, line: message.line, kind: 'answer', data: message.data});
+        } else {
+            const spare = spareOf(message.line);
+            if (spare) tell({t: 'signal', to: spare[1].own, line: message.line, kind: 'answer', data: message.data});
         }
+    }
+
+    /** A line for new codes. Those before are of no use any more, unless they made a line that is in use. */
+    function pairLine(): Peer {
+        over = false;
+        const before = lines.get(codes);
+        if (before && !before.bridge) before.peer.close();
+        codes = paired++ ? `${FIRST}:${paired}` : FIRST;
+        return add(codes, room.side() === 'guest' || (!room.side() && wanted) ? 'host' : null).peer;
     }
 
     const off = room.onChange(check);
     const leave = () => handle.dispose();
     options.window.addEventListener('pagehide', leave);
     const handle: Lines = {
-        offer() {
-            over = false;
-            return add(FIRST).peer.offer();
-        },
-        answer(offer) {
-            over = false;
-            return add(FIRST).peer.answer(offer);
-        },
-        accept: async answer => { await lines.get(FIRST)?.peer.accept(answer); },
+        offer: () => pairLine().offer(),
+        answer: offer => pairLine().answer(offer),
+        accept: async answer => { await lines.get(codes)?.peer.accept(answer); },
         list: () => [...lines.values()].map(({id, peer, bridge}) => ({id, alive: peer.alive, carries: !!bridge})),
         over: () => over,
-        first: () => !!lines.get(FIRST)?.peer.alive,
+        first: () => !!lines.get(codes)?.peer.alive,
+        anew() { codes = ''; },
+        met() {
+            const line = lines.get(codes);
+            return !!line?.bridge && near().some(({id, linked}) => linked && id === line.person);
+        },
         receive() {
             wanted = true;
             check();
         },
         closeAll() { for (const line of [...lines.values()]) line.peer.close(); },
         cancel() {
-            const line = lines.get(FIRST);
+            const line = lines.get(codes);
             if ([...lines.values()].some(each => each.join?.adopting)) return false;
             if (options.guest === undefined) wanted = false;
             room.stopReceiving();
@@ -352,7 +414,7 @@ export function createLines(options: LinesOptions): Lines {
             disposed = true;
             off();
             options.window.removeEventListener('pagehide', leave);
-            if (spare) clearTimeout(spare.timer);
+            for (const person of [...spares.keys()]) forget(person);
             room.stopReceiving();
             for (const line of [...lines.values()]) line.peer.close();
             air.close();

@@ -126,4 +126,46 @@ test('HM-04 the page was opened from a friend\'s code: the screen that reads is 
     await poll(() => text(page), now => now.includes('友だちを招待'), 8000, 'the start again');
     assert.equal(await page.$('.tw-plus-pairing'), null);
 });
+
+test('HM-06 a third one is invited, a sprite goes from guest to guest, one is taken out, and the two left go on', {timeout: 120_000}, async t => {
+    const [a, b] = await together(t, 'hm6');
+    const c = await person(t, 'hm6-c');
+    await press(a, 'もう1人招待');
+    facing(t, a, c);
+    await press(c, '友だちの作品に参加');
+    for (const page of [a, c]) await page.click('.tw-plus-pairing [data-way="face"]');
+    for (const page of [a, b, c]) await poll(() => text(page), now => now.includes('3人でいっしょに作っています'), EXCHANGE_MS, 'three');
+    for (const page of [a, c]) await page.waitForSelector('.tw-plus-pairing', {state: 'detached', timeout: 8000});
+    for (const [i, page] of [a, b, c].entries()) assert.ok((await text(page)).includes(`あなたは${i + 1}番です。`));
+    assert.ok((await told(b)).includes('3番の人が入りました。'));
+    await lists(a, '2番の人', 'つながっています/外す');
+    await lists(b, '3番の人', 'つながっています');
+
+    await lists(a, 'Sprite1', 'あなた/2番に渡す/3番に渡す');
+    await press(a, '「Sprite1」：2番に渡す');
+    await lists(c, 'Sprite1', '2番の人/担当したいと頼む');
+    await press(c, '「Sprite1」：担当したいと頼む');
+    await lists(b, 'Sprite1', 'あなた/3番の人が「Sprite1」を担当したいそうです/渡す/あとで');
+    await lists(a, 'Sprite1', '2番の人/-担当したいと頼む');
+    await show(b, 'Sprite1');
+    await busy(b, 'two', 3);
+    await press(b, '「Sprite1」：渡す');
+    await lists(c, 'Sprite1', 'あなた/1番に渡す/2番に渡す');
+    await show(c, 'Sprite1');
+    await busy(c, 'three', 3);
+    const {summary} = await allSame({open: [a, b, c]} as Pair);
+    assert.ok('two0' in summary.targets[1].blocks && 'three0' in summary.targets[1].blocks);
+
+    await press(a, '「3番の人」：外す');
+    await a.click('.tw-plus-end__confirm');
+    await poll(() => text(c), now => now.includes('友だちを招待'), 8000, 'the third is alone');
+    assert.equal((await told(c)).at(-1), 'この共同編集から離れました。この作品は、あなたの作品として残っています。');
+    for (const page of [a, b]) await poll(() => text(page), now => now.includes('友だちとつながっています'), 5000, 'two again');
+    await lists(a, 'Sprite1', '空き/引き受ける');
+    await press(a, '「Sprite1」：引き受ける');
+    await lists(b, 'Sprite1', '友だち/担当したいと頼む');
+    await show(a, 'Sprite1');
+    await busy(a, 'left', 3);
+    assert.ok('left0' in (await allSame({open: [a, b]} as Pair)).summary.targets[1].blocks);
+});
 });
