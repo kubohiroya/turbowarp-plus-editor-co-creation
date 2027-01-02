@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-Two people in the same room show each other QR codes, and make one project together in TurboWarp Plus Editor. No account, no relay server. An independent MPL-2.0 package.
+Two to five people in the same room show each other QR codes, and make one project together in TurboWarp Plus Editor. No account, no relay server. An independent MPL-2.0 package.
 
 **The first version is being prepared.** TurboWarp Plus Editor does not include it yet ([turbowarp-plus-editor#1073](https://github.com/kubohiroya/turbowarp-plus-editor/issues/1073)). The design is in [docs/design.ja.md](docs/design.ja.md) (Japanese).
 
@@ -44,12 +44,12 @@ With `editorAddress`, the first screen of an invitation shows a QR code that ope
 ## Limits
 
 - Only devices on the same network connect. A Wi-Fi that keeps devices apart does not work.
-- Two people make a project together, each with any number of tabs.
+- Up to five people, the host among them, make a project together, each with any number of tabs. Everybody connects to the host, one after another; when the host ends it, it ends for all.
 - Not tried yet with real cameras, on separate machines, or in browsers other than Chromium.
 
 ## Test
 
-`npm test` runs the unit tests. `npm run test:browser` connects two people's pages in headless Chromium.
+`npm test` runs the unit tests. `npm run test:browser` connects the pages of two to five people in headless Chromium.
 
 ## Rollback
 

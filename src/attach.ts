@@ -2,12 +2,13 @@
 //
 // 共同編集の入口（docs/design.ja.md）：タブの線（lines.ts）、つなぐ画面、つなぎ直しの案内、担当の表示をまとめる。
 
-import type {CoCreationRoom, RoomSide} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
+import type {CoCreationRoom, RoomPerson, RoomSide} from '@kubohiroya/turbowarp-plus-editor-workspace-hub';
 import type {DecodeCodes} from './camera.ts';
 import {openEndDialog} from './end-dialog.ts';
 import {createLines, type Lines, type LinesOptions} from './lines.ts';
 import {pairingWords} from './messages-pairing.ts';
 import {createOwnerPanel, createOwners, type Owners} from './owner-panel.ts';
+import {many, nameOf, peopleNews} from './people.ts';
 import {openPairingDialog, type PairingDialog, type PairingDialogOptions} from './pairing-dialog.ts';
 import {createReconnectBand} from './reconnect-band.ts';
 import {createSettings, joinAddress, readAddress, type PairingWay} from './settings.ts';
@@ -43,8 +44,11 @@ export interface CoCreation {
     readonly lines: Lines;
     readonly owners: Owners;
     /** Opens the dialog. In a room already, the side is the one this person has. `way`: without asking which. */
-    pair(side: RoomSide, way?: PairingWay): Promise<PairingDialog>;
-    /** Asks, then ends the co-creation for both. Resolves to whether this person wanted it. */
+    /** `more`: the host invites one more person, instead of connecting again with one who was there. */
+    pair(side: RoomSide, way?: PairingWay, more?: boolean): Promise<PairingDialog>;
+    /** At the host: asks, then lets a guest out. */
+    remove(person: RoomPerson): Promise<boolean>;
+    /** Asks, then ends the co-creation for all; a guest leaves it, if others stay. Resolves to whether this person wanted it. */
     end(): Promise<boolean>;
     dispose(): void;
 }
@@ -55,10 +59,10 @@ export function attachCoCreation(options: CoCreationOptions): CoCreation {
     const settings = createSettings(() => document.defaultView!.localStorage, options.address ? readAddress(options.address) : {});
     const lines = createLines({room, window: document.defaultView!, peer: options.peer, log, host: room.host});
     let open: Promise<PairingDialog> | null = null;
-    const pair = (side: RoomSide, way?: PairingWay) => {
+    const pair = (side: RoomSide, way?: PairingWay, more?: boolean) => {
         open ??= openPairingDialog({
             document, room, lines, side: room.side() ?? side, locale: locale(), decode: options.decode, notice, windows,
-            connectMs: options.connectMs, readMs: options.readMs, log, settings, way,
+            connectMs: options.connectMs, readMs: options.readMs, log, settings, way, more,
             friendAddress: editorAddress ? swap => joinAddress(editorAddress, {swap}) : undefined
         }).then(dialog => {
             void dialog.closed.then(() => { open = null; });
@@ -77,11 +81,27 @@ export function attachCoCreation(options: CoCreationOptions): CoCreation {
         notice(pairingWords(locale()).end.failed);
         return false;
     })().finally(() => { ending = null; });
+    const remove = async (person: RoomPerson) => {
+        const state = room.state();
+        if (!state || state.side !== 'host' || ending) return false;
+        // 1人しかいなければ、外すのも終えるのも同じ
+        if (!many(state)) return end();
+        if (!await openEndDialog({document, room, locale: locale(), windows, remove: person})) return false;
+        if (await room.remove(person)) return true;
+        notice(pairingWords(locale()).end.failed);
+        return false;
+    };
     // どのタブで終えても、相手が終えても、同じ所で知らせる
     let last = room.state();
     const offEnd = room.onChange(() => {
         const state = room.state();
-        if (last && !state && (options.current?.() ?? true) && (last.id || last.linked || last.side === 'guest')) notice(pairingWords(locale()).end.done[last.ending ?? 'asked']);
+        if (last && !state && (options.current?.() ?? true) && (last.id || last.linked || last.side === 'guest')) {
+            const {end: words} = pairingWords(locale());
+            notice(last.ending === 'agreed' && many(last) ? words.out : words.done[last.ending ?? 'asked']);
+        }
+        const news = pairingWords(locale()).people;
+        const said = last && state ? peopleNews(last, state).map(({what, id}) => news[what](nameOf(id, locale()))) : [];
+        if (said.length) notice(said.join(' '));
         last = state;
     });
     const band = createReconnectBand({
@@ -92,7 +112,7 @@ export function attachCoCreation(options: CoCreationOptions): CoCreation {
     const owners = createOwners({room, locale, notice});
     const panel = createOwnerPanel({document, container, room, locale, notice, owners});
     return {
-        lines, owners, pair, end,
+        lines, owners, pair, remove, end,
         dispose() {
             offEnd();
             panel.dispose();

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //
-// 2人をつなぐ手順（docs/design.ja.md）。画面（pairing-dialog.ts）は、この状態を表示する。
+// 2台をつなぐ手順（docs/design.ja.md）。画面（pairing-dialog.ts）は、この状態を表示する。
 //
 //   先に見せる側：(A) を見せる → 相手の (B) を読む → つながる
 //   後に見せる側：相手の (A) を読む → (B) を見せる → つながる
@@ -20,6 +20,7 @@ import type {Lines} from './lines.ts';
 import {createFaceHandshake, type FaceHandshake, type FaceState} from './face-handshake.ts';
 import {isOtherFaceStatus, readFaceStatus} from './face-status.ts';
 import type {AutoStart} from './settings.ts';
+import {many} from './people.ts';
 import {CodeCollector, makeCodes, type CodeRead, type PairMessage} from './pair-codes.ts';
 
 /**
@@ -75,6 +76,8 @@ export interface PairingOptions {
     side: RoomSide;
     room: CoCreationRoom;
     lines: Lines;
+    /** The host invites one more, rather than connecting again. */
+    more?: boolean;
     /** Gets leave to use the camera. Rejects with a `CameraError`. */
     prepare(): Promise<unknown>;
     /** The host's counts for both devices. */
@@ -87,7 +90,10 @@ export function createPairing(options: PairingOptions): Pairing {
     const {side, room, lines, prepare} = options;
     const log = options.log ?? (() => {});
     const listeners = new Set<() => void>();
-    const again = !!room.state()?.id;
+    const again = !!room.state()?.id && !options.more;
+    /** The host has, or may get, lines to others: only the one of these codes counts. */
+    const several = side === 'host' && !!room.state() && (!!options.more || many(room.state()!));
+    if (several) lines.anew();
     let first = side === 'host';
     let facing = false;
     const unread = {received: 0, required: 0, missing: [], whole: false, bothFirst: false};
@@ -245,7 +251,8 @@ export function createPairing(options: PairingOptions): Pairing {
         if (finished() || leaving) return;
         if (lines.over()) return fail('over');
         const alive = lines.first();
-        if (alive && room.state()?.linked && !room.works().some(work => work.what === 'join')) {
+        // ホストには、ほかの人との線がもうあることがある：今つないだ線の相手を確かめる
+        if (alive && (several ? lines.met() : room.state()?.linked) && !room.works().some(work => work.what === 'join')) {
             clearTimeout(timer);
             return set({phase: 'done', codes: [], share: null});
         }

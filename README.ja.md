@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-同じ部屋にいる2人が、QR コードを見せ合うだけでつながり、TurboWarp Plus Editor で1つの作品をいっしょに作るためのパッケージです。アカウントも中継サーバーも使いません。MPL-2.0 の独立パッケージです。
+同じ部屋にいる2〜5人が、QR コードを見せ合うだけでつながり、TurboWarp Plus Editor で1つの作品をいっしょに作るためのパッケージです。アカウントも中継サーバーも使いません。MPL-2.0 の独立パッケージです。
 
 **最初の版の準備中です。** TurboWarp Plus Editor にはまだ組み込んでいません（[turbowarp-plus-editor#1073](https://github.com/kubohiroya/turbowarp-plus-editor/issues/1073)）。設計は [docs/design.ja.md](docs/design.ja.md) にあります。
 
@@ -44,12 +44,12 @@ const panel = home.mount(element); // パネル：招待・参加・担当の受
 ## 制限
 
 - 同じネットワークにいる端末どうしだけがつながります。端末どうしの通信を止めている Wi-Fi では使えません。
-- 1つの作品をいっしょに作れるのは2人までです。1人が何枚のタブを開いてもかまいません。
+- 1つの作品をいっしょに作れるのは、ホストを含めて5人までです。1人が何枚のタブを開いてもかまいません。全員がホストと1人ずつつながり、ホストが終えると全員が終わります。
 - 本物のカメラ、別々の機械、Chromium 以外のブラウザーでは、まだ確かめていません。
 
 ## 試す・検証する
 
-`npm test` は単体の試験、`npm run test:browser` はヘッドレスの Chromium で2人分のページをつなぐ試験です。
+`npm test` は単体の試験、`npm run test:browser` はヘッドレスの Chromium で2〜5人分のページをつなぐ試験です。
 
 ## 切り戻し
 

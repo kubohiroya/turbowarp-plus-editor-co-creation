@@ -50,7 +50,7 @@ export async function own(page: Page, targetName: string): Promise<void> {
     await inPage(page, (api, arg) => api.take(arg), targetName);
     await poll(() => inPage(page, (api, arg) => {
         const room = api.state()!;
-        return room.owners[api.keyOf(arg)] === room.side;
+        return room.owners[api.keyOf(arg)] === room.me;
     }, targetName), Boolean, 5000, `${targetName} taken`);
 }
 

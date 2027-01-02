@@ -1,7 +1,7 @@
 {
   "name": "@kubohiroya/turbowarp-plus-editor-co-creation",
-  "version": "0.3.1",
-  "description": "Connect two people with QR codes over WebRTC to make one project together in TurboWarp Plus Editor",
+  "version": "0.4.0",
+  "description": "Connect two to five people with QR codes over WebRTC to make one project together in TurboWarp Plus Editor",
   "type": "module",
   "license": "MPL-2.0",
   "author": "Hiroya Kubo",
@@ -45,11 +45,11 @@
   },
   "peerDependencies": {
     "@kubohiroya/turbowarp-plus-editor-windows": ">=0.3.15 <0.4.0",
-    "@kubohiroya/turbowarp-plus-editor-workspace-hub": ">=0.3.1 <0.4.0"
+    "@kubohiroya/turbowarp-plus-editor-workspace-hub": ">=0.4.0 <0.5.0"
   },
   "devDependencies": {
     "@kubohiroya/turbowarp-plus-editor-windows": "0.3.15",
-    "@kubohiroya/turbowarp-plus-editor-workspace-hub": "0.3.1",
+    "@kubohiroya/turbowarp-plus-editor-workspace-hub": "0.4.0",
     "@turbowarp/scratch-storage": "^2.2.0",
     "@types/node": "24.19.4",
     "esbuild": "0.25.10",

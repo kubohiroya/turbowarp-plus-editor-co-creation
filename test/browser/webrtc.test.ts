@@ -6,8 +6,8 @@
 import {describe, test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Page} from 'playwright';
-import {allSame, busy, linesOf, own, pairUp, show, toFront, twoPeople} from './co-harness.ts';
-import {inPage, poll, useBrowser} from './harness.ts';
+import {allSame, busy, linesOf, own, pairUp, show, toFront, twoPeople, type Pair} from './co-harness.ts';
+import {EXCHANGE_MS, hubPage, inPage, poll, useBrowser} from './harness.ts';
 
 const environment = useBrowser();
 const linked = (page: Page) => inPage(page, api => api.state()!.linked, null);
@@ -173,4 +173,62 @@ test('RT-05 every line is lost: paired again by a new code, and both sides have 
     assert.ok('m0' in end.summary.targets[1].blocks && 'n0' in end.summary.targets[2].blocks);
 });
 
+test('RT-07 five people over lines of their own: all edit at once; the host\'s tab that carries is closed, and nobody is lost', {timeout: 120_000}, async t => {
+    const env = environment();
+    const open = async (id: string, tabs: number) => {
+        const context = await env.newContext(t);
+        const pages: Page[] = [];
+        for (let i = 0; i < tabs; i++) pages.push(await hubPage(env, context, id));
+        return pages;
+    };
+    const [[a1, a2], ...guests] = await Promise.all([open('rt07', 2), open('rt07-1', 2), open('rt07-2', 1), open('rt07-3', 1), open('rt07-4', 1)]);
+    await inPage(a1, api => api.host(), null);
+    for (const page of [a1, ...guests.map(([first]) => first)]) await toFront(page);
+    for (const page of [a1, a2]) await inPage(page, api => api.lines(false), null);
+    for (const [i, tabs] of guests.entries()) {
+        for (const page of tabs) await inPage(page, api => api.lines(true), null);
+        const offer = await inPage(a1, api => api.line('offer'), null);
+        const answer = await inPage(tabs[0], (api, arg) => api.line('answer', arg), offer);
+        await inPage(a1, (api, arg) => api.line('accept', arg), answer);
+        for (const page of tabs) await poll(() => inPage(page, api => api.state()?.linked, null), Boolean, EXCHANGE_MS, `guest ${i + 1}`);
+    }
+    const first = [a1, ...guests.map(([page]) => page)];
+    const add = (page: Page) => inPage(page, async api => { await api.instance().vm.addSprite(api.spriteJson('Cat')); }, null);
+    await Promise.all(first.map(add));
+    for (const page of first) await poll(() => inPage(page, api => api.instance().vm.runtime.targets.length, null), count => count === 8, 8000, 'five sprites more');
+    const mine = (page: Page) => inPage(page, api => {
+        const {owners, me} = api.state()!;
+        return ['Cat', 'Cat2', 'Cat3', 'Cat4', 'Cat5'].find(name => owners[api.keyOf(name)] === me)!;
+    }, null);
+    const edit = async (page: Page, prefix: string, count: number) => {
+        await show(page, await mine(page));
+        await busy(page, prefix, count);
+    };
+    await Promise.all(first.map((page, i) => edit(page, `p${i}-`, 8)));
+    const all = [a1, a2, ...guests.flat()];
+    await allSame({open: all} as Pair, 20_000);
+
+    // 予備の線は、参加者ごとにある
+    await poll(() => linesOf(a2), list => list.filter(line => line.alive && !line.carries).length === 4, 20_000, 'a spare line to each');
+    await toFront(a2, a1);
+    await Promise.all([a1.close(), ...guests.map(([page], i) => edit(page, `q${i}-`, 12))]);
+    await poll(() => linesOf(a2), list => list.filter(line => line.alive && line.carries).length === 4, 10_000, 'the other tab carries all four');
+    await edit(a2, 'h', 4);
+    const rest = [a2, ...guests.flat()];
+    const {summary} = await allSame({open: rest} as Pair, 20_000);
+    for (const id of ['p0-0', 'h0', 'q0-0', 'q1-0', 'q2-0', 'q3-0']) assert.ok(summary.targets.some(({blocks}) => id in blocks), id);
+
+    // 1人の線だけが切れても、ほかの人は続けられ、つなぎ直せば追い付く
+    const [lost] = guests[1];
+    await inPage(lost, api => api.closeLines(), null);
+    await poll(() => inPage(a2, api => api.state()!.people.find(({id}) => id === 'guest2')!.linked, null), value => !value, 8000, 'the host knows');
+    for (const [page] of [guests[0], guests[2]]) await poll(() => inPage(page, api => api.state()!.people.find(({id}) => id === 'guest2')!.linked, null), value => !value, 5000, 'the others know');
+    await Promise.all([edit(lost, 'apart', 4), edit(guests[2][0], 'on', 4)]);
+    const offer = await inPage(a2, api => api.line('offer'), null);
+    await inPage(a2, (api, arg) => api.line('accept', arg), await inPage(lost, (api, arg) => api.line('answer', arg), offer));
+    await poll(() => linked(lost), Boolean, EXCHANGE_MS, 'linked again');
+    assert.equal(await inPage(lost, api => api.state()!.me, null), 'guest2');
+    const end = await allSame({open: rest} as Pair, 20_000);
+    for (const id of ['apart0', 'on0']) assert.ok(end.summary.targets.some(({blocks}) => id in blocks), id);
+});
 });
